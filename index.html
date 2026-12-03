@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>QR-Инструменты Pro v3.0</title>
+    <title>QR-Инструменты Pro v4.0</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
@@ -173,25 +173,6 @@
 
         .error-box h3 { color: #ff5c6c; font-size: 0.95rem; margin-bottom: 8px; }
         .error-box p { margin-bottom: 6px; color: #c8c8e0; }
-        .error-box details {
-            margin-top: 10px;
-            padding-top: 10px;
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .error-box summary { cursor: pointer; color: #6c63ff; user-select: none; font-weight: 600; }
-        .error-box pre {
-            margin-top: 8px;
-            padding: 10px;
-            background: #0a0a14;
-            border-radius: 8px;
-            font-size: 0.72rem;
-            color: #a0a0c0;
-            white-space: pre-wrap;
-            word-break: break-all;
-            font-family: 'Courier New', monospace;
-            max-height: 300px;
-            overflow-y: auto;
-        }
 
         .scan-modal-overlay {
             position: fixed;
@@ -204,14 +185,9 @@
             justify-content: center;
             z-index: 900;
             padding: 20px;
-            animation: fadeIn 0.2s ease;
-            overscroll-behavior: contain;
         }
 
         .scan-modal-overlay.show { display: flex; }
-
-        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
         .scan-modal {
             background: #1a1a2e;
@@ -220,11 +196,8 @@
             width: 100%;
             max-height: 85vh;
             overflow-y: auto;
-            overscroll-behavior: contain;
             padding: 20px;
             border: 1px solid rgba(108, 99, 255, 0.25);
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
-            animation: slideUp 0.25s ease;
         }
 
         .scan-modal-header {
@@ -232,38 +205,24 @@
             justify-content: space-between;
             align-items: center;
             margin-bottom: 14px;
-            gap: 10px;
         }
 
         .scan-modal-header h2 {
             font-size: 1.05rem;
             color: #a78bfa;
             font-weight: 700;
-            display: flex;
-            align-items: center;
-            gap: 8px;
         }
 
         .scan-modal-close {
             width: 34px;
             height: 34px;
-            min-width: 34px;
             border-radius: 50%;
             background: #2a2a45;
             color: #c8c8e0;
             border: none;
             font-size: 1.15rem;
-            font-weight: 700;
             cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: 0.2s;
-            line-height: 1;
         }
-
-        .scan-modal-close:hover { background: #3a3a55; color: #fff; }
-        .scan-modal-close:active { transform: scale(0.92); }
 
         .scan-modal-body {
             font-size: 0.9rem;
@@ -292,11 +251,9 @@
             font-size: 0.85rem;
             font-weight: 600;
             cursor: pointer;
-            transition: 0.2s;
         }
 
         .btn-regen { background: #6c63ff; color: #fff; }
-        .btn-regen:hover { background: #5750d6; }
 
         .gs1-badge {
             display: inline-block;
@@ -306,23 +263,7 @@
             padding: 2px 8px;
             border-radius: 6px;
             font-weight: 700;
-            letter-spacing: 0.5px;
             margin-right: 6px;
-            vertical-align: middle;
-        }
-
-        .raw-details { margin-top: 10px; font-size: 0.78rem; }
-        .raw-details summary { cursor: pointer; color: #6c63ff; user-select: none; }
-        .raw-details code {
-            display: block;
-            padding: 8px 10px;
-            background: #0a0a14;
-            border-radius: 8px;
-            margin-top: 6px;
-            word-break: break-all;
-            font-family: 'Courier New', monospace;
-            font-size: 0.72rem;
-            color: #c8c8e0;
         }
 
         .gen-input-group { display: flex; gap: 10px; margin-bottom: 12px; }
@@ -336,11 +277,7 @@
             background: #12121f;
             color: #e8e8f0;
             outline: none;
-            transition: border-color 0.2s;
         }
-
-        #qr-text:focus { border-color: #6c63ff; }
-        #qr-text::placeholder { color: #5a5a7a; }
 
         .btn-generate {
             padding: 14px 20px;
@@ -351,18 +288,11 @@
             font-size: 0.9rem;
             font-weight: 600;
             cursor: pointer;
-            box-shadow: 0 4px 16px rgba(108, 99, 255, 0.3);
-            transition: 0.2s;
-            white-space: nowrap;
         }
 
-        .btn-generate:active { transform: scale(0.97); }
-        .btn-generate:disabled { opacity: 0.5; pointer-events: none; }
-
         .gen-options { margin-bottom: 16px; font-size: 0.85rem; }
-        .gen-options label { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; color: #a0a0c0; }
-        .gen-options input[type="checkbox"] { width: 18px; height: 18px; accent-color: #6c63ff; cursor: pointer; }
-        .gen-options .hint { display: block; color: #5a5a7a; font-size: 0.72rem; margin-top: 4px; margin-left: 26px; }
+        .gen-options label { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #a0a0c0; }
+        .gen-options input[type="checkbox"] { width: 18px; height: 18px; accent-color: #6c63ff; }
 
         #qr-canvas-container {
             display: flex;
@@ -372,15 +302,13 @@
             align-items: center;
         }
 
-        #qr-canvas-container canvas,
-        #qr-canvas-container img {
+        #qr-canvas-container canvas {
             max-width: 100%;
             height: auto;
             border-radius: 14px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
         }
 
-        .qr-actions { display: flex; justify-content: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+        .qr-actions { display: flex; justify-content: center; gap: 10px; margin-bottom: 14px; }
 
         .qr-actions button {
             padding: 10px 18px;
@@ -389,7 +317,6 @@
             font-size: 0.85rem;
             font-weight: 600;
             cursor: pointer;
-            transition: 0.2s;
         }
 
         #share-qr-btn { background: #17a2b8; color: #fff; }
@@ -401,8 +328,6 @@
             border-radius: 14px;
             margin-top: 12px;
             font-size: 0.88rem;
-            line-height: 1.5;
-            word-break: break-all;
             border: 1px solid rgba(108, 99, 255, 0.15);
         }
 
@@ -419,14 +344,7 @@
             font-size: 0.8rem;
             font-weight: 600;
             cursor: pointer;
-            transition: 0.2s;
-            display: flex;
-            align-items: center;
-            gap: 6px;
         }
-
-        .btn-clear-all:hover { background: rgba(220, 53, 69, 0.15); border-color: #dc3545; }
-        .btn-clear-all:active { transform: scale(0.97); }
 
         #history-list { list-style: none; }
 
@@ -439,18 +357,15 @@
             justify-content: space-between;
             align-items: center;
             font-size: 0.85rem;
-            word-break: break-all;
-            border: 1px solid rgba(255, 255, 255, 0.04);
             gap: 12px;
         }
 
-        .history-labels { display: flex; gap: 4px; flex-shrink: 0; }
-        .history-item-text { flex: 1; color: #c8c8e0; min-width: 0; }
+        .history-labels { display: flex; gap: 4px; }
+        .history-item-text { flex: 1; color: #c8c8e0; }
 
         .history-actions {
             display: flex;
             gap: 14px;
-            flex-shrink: 0;
             margin-left: 12px;
             padding-left: 12px;
             border-left: 1px solid rgba(255, 255, 255, 0.08);
@@ -463,7 +378,6 @@
             color: #fff;
             text-transform: uppercase;
             font-weight: 700;
-            white-space: nowrap;
         }
 
         .type-scan { background: #28a745; }
@@ -476,18 +390,14 @@
             border-radius: 7px;
             border: none;
             cursor: pointer;
-            transition: 0.2s;
             font-weight: 700;
         }
 
         .delete-btn { background: #dc3545; color: #fff; }
-        .delete-btn:hover { background: #b02a37; }
         .regen-btn { background: #6c63ff; color: #fff; }
-        .regen-btn:hover { background: #5750d6; }
         .regen-btn.gs1 { background: #8b5cf6; }
-        .regen-btn.gs1:hover { background: #7c3aed; }
 
-        .empty-history { text-align: center; color: #5a5a7a; padding: 30px 20px; font-size: 0.9rem; }
+        .empty-history { text-align: center; color: #5a5a7a; padding: 30px 20px; }
 
         #app-toast {
             position: fixed;
@@ -503,9 +413,6 @@
             transition: opacity 0.3s;
             z-index: 1000;
             pointer-events: none;
-            max-width: 90%;
-            text-align: center;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
         }
 
         #file-input { display: none; }
@@ -521,7 +428,6 @@
             font-size: 0.75rem;
             font-weight: 600;
             z-index: 10;
-            backdrop-filter: blur(4px);
             opacity: 0;
             transition: opacity 0.3s;
         }
@@ -539,29 +445,19 @@
             font-size: 0.75rem;
             font-weight: 600;
             z-index: 10;
-            backdrop-filter: blur(4px);
             opacity: 0;
             transition: opacity 0.3s;
-            white-space: nowrap;
         }
         .detection-status.visible { opacity: 1; }
         .detection-status.found { background: rgba(40, 167, 69, 0.85); }
         .detection-status.searching { background: rgba(108, 99, 255, 0.85); }
-
-        @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after {
-                animation-duration: 0.01ms !important;
-                animation-iteration-count: 1 !important;
-                transition-duration: 0.01ms !important;
-            }
-        }
     </style>
 </head>
 <body>
     <div class="app">
         <header class="app-header">
             <h1>📷 QR-Инструменты Pro</h1>
-            <p>Автопоиск · Сканер · Генератор</p>
+            <p>Автонаведение · Сканер · Генератор</p>
         </header>
 
         <div class="tabs">
@@ -596,7 +492,6 @@
                     <input type="checkbox" id="gs1-mode-checkbox">
                     GS1-режим (FNC1)
                 </label>
-                <span class="hint">Добавляет исходные разделители FNC1 в QR-код (визуально не видны)</span>
             </div>
             <div id="qr-canvas-container"></div>
             <div id="qr-actions" class="qr-actions" style="display: none;">
@@ -616,10 +511,10 @@
     </div>
 
     <div id="scan-modal-overlay" class="scan-modal-overlay">
-        <div class="scan-modal" role="dialog" aria-modal="true" aria-labelledby="scan-modal-title">
+        <div class="scan-modal">
             <div class="scan-modal-header">
-                <h2 id="scan-modal-title">✅ Результат сканирования</h2>
-                <button class="scan-modal-close" id="scan-modal-close" aria-label="Закрыть">✕</button>
+                <h2>✅ Результат сканирования</h2>
+                <button class="scan-modal-close" id="scan-modal-close">✕</button>
             </div>
             <div class="scan-modal-body" id="scan-modal-body"></div>
             <div class="scan-modal-actions" id="scan-modal-actions"></div>
@@ -630,9 +525,6 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.4.4/qrcode.min.js"></script>
 
     <script>
-        // ============================================================
-        //  СОСТОЯНИЕ
-        // ============================================================
         let currentStream = null;
         let scanningActive = false;
         let scanningFrameId = null;
@@ -646,21 +538,13 @@
         let captureCanvas = null;
         let captureCtx = null;
 
-        const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-        const BURST_SIZE = isMobileDevice ? 2 : 3;
-        let burstBuffer = [];
-        let burstIndex = 0;
-        let frameCounter = 0;
-
-        let reusableSrcCanvas = null;
-        let reusableTileCanvas = null;
-        let reusableDownscaleSrc = null;
-        let reusableDownscaleDst = null;
-
         let lastGeneratedCanvas = null;
         let lastGeneratedText = null;
 
-        // === АВТОПОИСК И АВТОЗУМ ===
+        // === АВТОНАВЕДЕНИЕ И АВТОЗУМ ===
+        let barcodeDetector = null;
+        let detectorAvailable = false;
+        
         let virtualZoom = 1.0;
         let targetVirtualZoom = 1.0;
         let virtualCenterX = 0.5;
@@ -681,33 +565,27 @@
         let videoNaturalWidth = 0;
         let videoNaturalHeight = 0;
 
-        // [НОВОЕ] Автопоиск - спираль
-        let searchPhase = 0; // 0 = центр, 1-8 = спираль
-        let searchFrameCounter = 0;
-        const SEARCH_FRAMES_PER_POSITION = 30; // кадров на каждой позиции
-        
-        // Позиции спирали (x, y в координатах 0..1)
-        const spiralPositions = [
-            { x: 0.5, y: 0.5 },   // центр
-            { x: 0.3, y: 0.3 },   // верхний левый
-            { x: 0.7, y: 0.3 },   // верхний правый
-            { x: 0.7, y: 0.7 },   // нижний правый
-            { x: 0.3, y: 0.7 },   // нижний левый
-            { x: 0.5, y: 0.25 },  // верх
-            { x: 0.75, y: 0.5 },  // право
-            { x: 0.5, y: 0.75 },  // низ
-            { x: 0.25, y: 0.5 },  // лево
-        ];
+        let lastDetectedBarcode = null;
+        let lastDetectionTime = 0;
 
-        // ============================================================
-        //  ИНИЦИАЛИЗАЦИЯ
-        // ============================================================
         document.addEventListener('DOMContentLoaded', () => {
             if (typeof ZXingWASM === 'undefined') {
-                showScanError('Библиотека zxing-wasm не загружена', 'Проверьте интернет-соединение.');
+                alert('Библиотека zxing-wasm не загружена');
                 return;
             }
-            console.log('✓ zxing-wasm загружен');
+
+            // Инициализация BarcodeDetector
+            if ('BarcodeDetector' in window) {
+                try {
+                    barcodeDetector = new BarcodeDetector({
+                        formats: ['qr_code', 'data_matrix', 'aztec', 'pdf417']
+                    });
+                    detectorAvailable = true;
+                    console.log('✓ BarcodeDetector доступен');
+                } catch (e) {
+                    detectorAvailable = false;
+                }
+            }
 
             initTabs();
             initScanner();
@@ -717,9 +595,6 @@
             renderHistory();
         });
 
-        // ============================================================
-        //  ВКЛАДКИ
-        // ============================================================
         function switchTab(tabId) {
             document.querySelectorAll('.tab-btn').forEach(b => {
                 b.classList.toggle('active', b.dataset.tab === tabId);
@@ -737,9 +612,6 @@
             });
         }
 
-        // ============================================================
-        //  МОДАЛКА
-        // ============================================================
         function initScanModal() {
             document.getElementById('scan-modal-close').addEventListener('click', closeScanModal);
             document.getElementById('scan-modal-overlay').addEventListener('click', (e) => {
@@ -748,8 +620,7 @@
         }
 
         function openScanModal() {
-            const overlay = document.getElementById('scan-modal-overlay');
-            overlay.classList.add('show');
+            document.getElementById('scan-modal-overlay').classList.add('show');
             document.body.style.overflow = 'hidden';
         }
 
@@ -758,25 +629,107 @@
             document.body.style.overflow = '';
         }
 
-        // ============================================================
-        //  БЕЗОПАСНАЯ ОЧЕРЕДЬ CONSTRAINTS
-        // ============================================================
         function applyConstraintsSafe(constraints) {
             constraintsQueue = constraintsQueue.then(() => {
                 if (!currentStream) return;
                 const track = currentStream.getVideoTracks()[0];
                 if (!track) return;
                 return track.applyConstraints(constraints);
-            }).catch(e => {
-                console.warn('applyConstraints failed:', e);
-            });
+            }).catch(e => console.warn('applyConstraints failed:', e));
             return constraintsQueue;
         }
 
-        // ============================================================
-        //  АВТОПОИСК И АВТОЗУМ
-        // ============================================================
+        // === ОБНАРУЖЕНИЕ QR-КОДА ===
+        async function detectBarcode(canvas) {
+            if (!detectorAvailable || !barcodeDetector) return null;
+            try {
+                const barcodes = await barcodeDetector.detect(canvas);
+                return barcodes && barcodes.length > 0 ? barcodes[0] : null;
+            } catch (e) {
+                return null;
+            }
+        }
 
+        // === РИСОВАНИЕ РАМКИ ===
+        function drawDetectionFrame(detected) {
+            const overlay = document.getElementById('reader-overlay');
+            const ctx = overlay.getContext('2d');
+            const readerEl = document.getElementById('reader');
+
+            const displayWidth = readerEl.clientWidth;
+            const displayHeight = readerEl.clientHeight;
+
+            overlay.width = displayWidth;
+            overlay.height = displayHeight;
+
+            ctx.clearRect(0, 0, displayWidth, displayHeight);
+
+            if (!detected || !detected.boundingBox) return;
+
+            const bb = detected.boundingBox;
+            const vw = videoNaturalWidth;
+            const vh = videoNaturalHeight;
+
+            const videoAspect = vw / vh;
+            const displayAspect = displayWidth / displayHeight;
+
+            let scaleX, scaleY, offsetX, offsetY;
+            if (videoAspect > displayAspect) {
+                scaleY = displayHeight / vh;
+                scaleX = scaleY;
+                offsetX = (displayWidth - vw * scaleX) / 2;
+                offsetY = 0;
+            } else {
+                scaleX = displayWidth / vw;
+                scaleY = scaleX;
+                offsetX = 0;
+                offsetY = (displayHeight - vh * scaleY) / 2;
+            }
+
+            const screenX = bb.x * scaleX + offsetX;
+            const screenY = bb.y * scaleY + offsetY;
+            const screenW = bb.width * scaleX;
+            const screenH = bb.height * scaleY;
+
+            // Рамка
+            ctx.strokeStyle = '#00ff88';
+            ctx.lineWidth = 3;
+            ctx.shadowColor = '#00ff88';
+            ctx.shadowBlur = 12;
+            ctx.strokeRect(screenX, screenY, screenW, screenH);
+
+            // Уголки
+            const cornerLen = Math.min(screenW, screenH) * 0.2;
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = '#00ffaa';
+            ctx.shadowBlur = 16;
+
+            ctx.beginPath();
+            ctx.moveTo(screenX, screenY + cornerLen);
+            ctx.lineTo(screenX, screenY);
+            ctx.lineTo(screenX + cornerLen, screenY);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(screenX + screenW - cornerLen, screenY);
+            ctx.lineTo(screenX + screenW, screenY);
+            ctx.lineTo(screenX + screenW, screenY + cornerLen);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(screenX, screenY + screenH - cornerLen);
+            ctx.lineTo(screenX, screenY + screenH);
+            ctx.lineTo(screenX + cornerLen, screenY + screenH);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(screenX + screenW - cornerLen, screenY + screenH);
+            ctx.lineTo(screenX + screenW, screenY + screenH);
+            ctx.lineTo(screenX + screenW, screenY + screenH - cornerLen);
+            ctx.stroke();
+        }
+
+        // === ПРИМЕНЕНИЕ ТРАНСФОРМАЦИИ ===
         function applyVideoTransform() {
             const videoEl = document.getElementById('reader-video');
             const overlay = document.getElementById('reader-overlay');
@@ -797,6 +750,7 @@
             }
         }
 
+        // === АНИМАЦИЯ КАМЕРЫ ===
         function animateVirtualCamera() {
             if (!scanningActive) {
                 isAnimating = false;
@@ -828,6 +782,9 @@
 
             if (needsUpdate) {
                 applyVideoTransform();
+                if (lastDetectedBarcode) {
+                    drawDetectionFrame(lastDetectedBarcode);
+                }
                 animationFrameId = requestAnimationFrame(animateVirtualCamera);
             } else {
                 isAnimating = false;
@@ -846,7 +803,12 @@
             targetVirtualZoom = 1.0;
             targetCenterX = 0.5;
             targetCenterY = 0.5;
+            lastDetectedBarcode = null;
             startAnimation();
+
+            const overlay = document.getElementById('reader-overlay');
+            const ctx = overlay.getContext('2d');
+            ctx.clearRect(0, 0, overlay.width, overlay.height);
         }
 
         async function applyHardwareZoom(zoom) {
@@ -860,38 +822,10 @@
                 const z = Math.max(zoomCapabilities.min, Math.min(zoomCapabilities.max, zoom));
                 await applyConstraintsSafe({ advanced: [{ zoom: z }] });
             } catch (e) {
-                console.warn('Hardware zoom failed:', e);
                 useHardwareZoom = false;
             }
         }
 
-        // [НОВОЕ] Автопоиск - движение по спирали
-        function updateSearchPattern() {
-            searchFrameCounter++;
-            
-            if (searchFrameCounter >= SEARCH_FRAMES_PER_POSITION) {
-                searchFrameCounter = 0;
-                searchPhase = (searchPhase + 1) % spiralPositions.length;
-                
-                const pos = spiralPositions[searchPhase];
-                targetCenterX = pos.x;
-                targetCenterY = pos.y;
-                
-                // Увеличиваем зум каждые 2 позиции
-                if (searchPhase % 2 === 0 && targetVirtualZoom < 2.5) {
-                    targetVirtualZoom += 0.3;
-                    if (useHardwareZoom && zoomCapabilities) {
-                        applyHardwareZoom(targetVirtualZoom);
-                    }
-                }
-                
-                startAnimation();
-            }
-        }
-
-        // ============================================================
-        //  СКАНЕР
-        // ============================================================
         function initScanner() {
             document.getElementById('btn-start').addEventListener('click', () => {
                 if (scanningActive || isStopping) stopScanning();
@@ -918,15 +852,10 @@
 
             document.getElementById('scan-error').style.display = 'none';
 
-            burstBuffer = [];
-            burstIndex = 0;
-            frameCounter = 0;
-            searchPhase = 0;
-            searchFrameCounter = 0;
             resetVirtualCamera();
 
             if (!window.isSecureContext) {
-                showScanError('Небезопасное соединение', 'Камера доступна только по HTTPS или на localhost.');
+                alert('Камера доступна только по HTTPS');
                 resetStartButton();
                 return;
             }
@@ -957,8 +886,6 @@
                 captureCanvas.height = videoNaturalHeight;
                 captureCtx = captureCanvas.getContext('2d', { willReadFrequently: true });
 
-                console.log(`✓ Камера запущена (${videoNaturalWidth}×${videoNaturalHeight})`);
-
                 const track = stream.getVideoTracks()[0];
                 let caps = {};
                 try {
@@ -976,7 +903,7 @@
                 }
 
                 const status = document.getElementById('detection-status');
-                status.textContent = '🔍 Автопоиск QR-кода...';
+                status.textContent = detectorAvailable ? '🔍 Поиск QR-кода...' : '⚠ Автонаведение недоступно';
                 status.classList.add('visible', 'searching');
 
                 scanningActive = true;
@@ -989,8 +916,7 @@
                 scanningFrameId = requestAnimationFrame(scanLoop);
 
             } catch (err) {
-                console.error('Не удалось запустить камеру:', err);
-                showScanError('Не удалось запустить камеру', 'Проверьте разрешения и HTTPS.');
+                alert('Не удалось запустить камеру');
                 resetStartButton();
             }
         }
@@ -1018,75 +944,84 @@
 
                     captureCanvas.width = virtW;
                     captureCanvas.height = virtH;
-                    captureCtx.drawImage(
-                        videoEl,
-                        clampedX, clampedY, virtW, virtH,
-                        0, 0, virtW, virtH
-                    );
+                    captureCtx.drawImage(videoEl, clampedX, clampedY, virtW, virtH, 0, 0, virtW, virtH);
 
                     const virtualFrame = captureCtx.getImageData(0, 0, virtW, virtH);
 
-                    // === Декодирование через zxing-wasm ===
+                    // === ОБНАРУЖЕНИЕ QR-КОДА ===
+                    let detected = null;
+                    if (detectorAvailable) {
+                        detected = await detectBarcode(captureCanvas);
+                    }
+
+                    const status = document.getElementById('detection-status');
+
+                    if (detected) {
+                        lastDetectedBarcode = detected;
+                        lastDetectionTime = Date.now();
+
+                        drawDetectionFrame(detected);
+
+                        // Рассчитываем целевой зум
+                        const bb = detected.boundingBox;
+                        const codeSize = Math.max(bb.width, bb.height);
+                        const targetSizeRatio = 0.35;
+                        const videoMinSide = Math.min(vw, vh);
+                        const targetCodeSize = videoMinSide * targetSizeRatio;
+                        let requiredZoom = codeSize > 0 ? targetCodeSize / codeSize : 1.0;
+                        requiredZoom = Math.max(1.0, Math.min(3.0, requiredZoom));
+
+                        // Центр кода
+                        const codeCenterXVirtual = (bb.x + bb.width / 2) / virtW;
+                        const codeCenterYVirtual = (bb.y + bb.height / 2) / virtH;
+                        const codeCenterXVideo = (clampedX + codeCenterXVirtual * virtW) / vw;
+                        const codeCenterYVideo = (clampedY + codeCenterYVirtual * virtH) / vh;
+
+                        targetCenterX = codeCenterXVideo;
+                        targetCenterY = codeCenterYVideo;
+                        targetVirtualZoom = requiredZoom;
+
+                        startAnimation();
+
+                        status.textContent = '🎯 QR обнаружен, наведение...';
+                        status.classList.add('visible', 'found');
+                        status.classList.remove('searching');
+
+                        if (useHardwareZoom && zoomCapabilities) {
+                            applyHardwareZoom(requiredZoom);
+                        }
+                    } else {
+                        const timeSinceLastDetection = Date.now() - lastDetectionTime;
+
+                        if (timeSinceLastDetection > 500 && lastDetectedBarcode) {
+                            lastDetectedBarcode = null;
+                            const overlay = document.getElementById('reader-overlay');
+                            const ctx = overlay.getContext('2d');
+                            ctx.clearRect(0, 0, overlay.width, overlay.height);
+                        }
+
+                        if (timeSinceLastDetection > 2000) {
+                            targetCenterX = 0.5;
+                            targetCenterY = 0.5;
+                            targetVirtualZoom = 1.0;
+                            startAnimation();
+
+                            if (detectorAvailable) {
+                                status.textContent = '🔍 Поиск QR-кода...';
+                                status.classList.add('visible', 'searching');
+                                status.classList.remove('found');
+                            }
+                        }
+                    }
+
+                    // === ДЕКОДИРОВАНИЕ ===
                     let hit = await tryDecode(virtualFrame);
 
                     if (hit && hit.text) {
-                        // Успех! Рисуем рамку и показываем результат
-                        drawSuccessFrame(hit, vw, vh, clampedX, clampedY, virtW, virtH);
                         resetVirtualCamera();
                         onScanSuccess(hit.text, hit);
                         return;
                     }
-
-                    frameCounter++;
-
-                    // === Burst + preprocessing ===
-                    if (burstBuffer.length > 0) {
-                        const idx = burstIndex % burstBuffer.length;
-                        const prepType = Math.floor(burstIndex / burstBuffer.length) % 3;
-                        burstIndex++;
-
-                        const buffered = burstBuffer[idx];
-                        let processed;
-                        try {
-                            if (prepType === 0) {
-                                processed = applyCLAHE(downscaleImageData(buffered, 0.6), 6, 2.0);
-                            } else if (prepType === 1) {
-                                processed = applyLuminanceThreshold(buffered, 140);
-                            } else {
-                                processed = applyContrast(downscaleImageData(buffered, 0.7), 1.8);
-                            }
-
-                            hit = await tryDecode(processed);
-                            if (hit && hit.text) {
-                                drawSuccessFrame(hit, vw, vh, clampedX, clampedY, virtW, virtH);
-                                resetVirtualCamera();
-                                onScanSuccess(hit.text, hit);
-                                return;
-                            }
-                        } catch (e) {}
-                    }
-
-                    // === Тайлы (каждый 5-й кадр) ===
-                    if (frameCounter % 5 === 0) {
-                        try {
-                            const tiles = extractOverlappingTiles(virtualFrame, 3, 0.55, 1.3);
-                            for (const tile of tiles) {
-                                hit = await tryDecode(tile);
-                                if (hit && hit.text) {
-                                    drawSuccessFrame(hit, vw, vh, clampedX, clampedY, virtW, virtH);
-                                    resetVirtualCamera();
-                                    onScanSuccess(hit.text, hit);
-                                    return;
-                                }
-                            }
-                        } catch (e) {}
-                    }
-
-                    burstBuffer.push(virtualFrame);
-                    if (burstBuffer.length > BURST_SIZE) burstBuffer.shift();
-
-                    // [НОВОЕ] Автопоиск - движение по спирали
-                    updateSearchPattern();
 
                 } catch (e) {
                     console.warn('Scan loop error:', e);
@@ -1096,70 +1031,6 @@
             if (scanningActive) {
                 scanningFrameId = requestAnimationFrame(scanLoop);
             }
-        }
-
-        // [НОВОЕ] Рисуем рамку вокруг найденного кода
-        function drawSuccessFrame(result, vw, vh, clampedX, clampedY, virtW, virtH) {
-            const overlay = document.getElementById('reader-overlay');
-            const ctx = overlay.getContext('2d');
-            const readerEl = document.getElementById('reader');
-
-            const displayWidth = readerEl.clientWidth;
-            const displayHeight = readerEl.clientHeight;
-
-            overlay.width = displayWidth;
-            overlay.height = displayHeight;
-
-            ctx.clearRect(0, 0, displayWidth, displayHeight);
-
-            if (!result.points || result.points.length < 4) return;
-
-            // Переводим координаты из виртуального кадра в экранные
-            const videoAspect = vw / vh;
-            const displayAspect = displayWidth / displayHeight;
-
-            let scaleX, scaleY, offsetX, offsetY;
-            if (videoAspect > displayAspect) {
-                scaleY = displayHeight / vh;
-                scaleX = scaleY;
-                offsetX = (displayWidth - vw * scaleX) / 2;
-                offsetY = 0;
-            } else {
-                scaleX = displayWidth / vw;
-                scaleY = scaleX;
-                offsetX = 0;
-                offsetY = (displayHeight - vh * scaleY) / 2;
-            }
-
-            // Рисуем рамку по точкам
-            ctx.strokeStyle = '#00ff88';
-            ctx.lineWidth = 4;
-            ctx.shadowColor = '#00ff88';
-            ctx.shadowBlur = 16;
-            ctx.beginPath();
-            
-            for (let i = 0; i < result.points.length; i++) {
-                const p = result.points[i];
-                // Переводим из виртуального кадра в видео
-                const videoX = clampedX + (p.x / virtW) * virtW;
-                const videoY = clampedY + (p.y / virtH) * virtH;
-                // Переводим в экранные координаты
-                const screenX = videoX * scaleX + offsetX;
-                const screenY = videoY * scaleY + offsetY;
-                
-                if (i === 0) {
-                    ctx.moveTo(screenX, screenY);
-                } else {
-                    ctx.lineTo(screenX, screenY);
-                }
-            }
-            ctx.closePath();
-            ctx.stroke();
-
-            const status = document.getElementById('detection-status');
-            status.textContent = '✅ QR-код найден!';
-            status.classList.add('found');
-            status.classList.remove('searching');
         }
 
         async function tryDecode(imageData) {
@@ -1184,21 +1055,6 @@
             btnStart.classList.remove('is-scanning');
             btnStart.disabled = false;
             scanningActive = false;
-        }
-
-        function showScanError(title, message, details) {
-            closeScanModal();
-            const box = document.getElementById('scan-error');
-            box.style.display = 'block';
-            box.innerHTML = '';
-
-            const h3 = document.createElement('h3');
-            h3.textContent = '⚠ ' + title;
-            box.appendChild(h3);
-
-            const p = document.createElement('p');
-            p.textContent = message;
-            box.appendChild(p);
         }
 
         async function stopScanning() {
@@ -1238,15 +1094,10 @@
                     const ctx = overlay.getContext('2d');
                     ctx.clearRect(0, 0, overlay.width, overlay.height);
                 }
-            } catch (e) {
-                console.warn('Ошибка остановки камеры:', e);
-            }
+            } catch (e) {}
 
             captureCanvas = null;
             captureCtx = null;
-            burstBuffer = [];
-            burstIndex = 0;
-            frameCounter = 0;
 
             resetVirtualCamera();
             lastScanText = '';
@@ -1263,156 +1114,6 @@
             isStopping = false;
         }
 
-        // ============================================================
-        //  ПРЕДОБРАБОТКА
-        // ============================================================
-        function applyCLAHE(imageData, tiles = 8, clipLimit = 2.0) {
-            const { width, height, data } = imageData;
-            const gray = new Uint8ClampedArray(width * height);
-            for (let i = 0; i < data.length; i += 4) {
-                gray[i / 4] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-            }
-
-            const tileW = Math.ceil(width / tiles);
-            const tileH = Math.ceil(height / tiles);
-            const cdfs = [];
-
-            for (let ty = 0; ty < tiles; ty++) {
-                for (let tx = 0; tx < tiles; tx++) {
-                    const hist = new Uint32Array(256);
-                    let count = 0;
-                    for (let y = ty * tileH; y < Math.min((ty + 1) * tileH, height); y++) {
-                        for (let x = tx * tileW; x < Math.min((tx + 1) * tileW, width); x++) {
-                            hist[gray[y * width + x]]++;
-                            count++;
-                        }
-                    }
-
-                    const limit = Math.max(1, Math.round((clipLimit * count) / 256));
-                    let excess = 0;
-                    for (let i = 0; i < 256; i++) {
-                        if (hist[i] > limit) { excess += hist[i] - limit; hist[i] = limit; }
-                    }
-                    const redist = Math.floor(excess / 256);
-                    for (let i = 0; i < 256; i++) hist[i] += redist;
-
-                    const cdf = new Uint32Array(256);
-                    let acc = 0;
-                    for (let i = 0; i < 256; i++) { acc += hist[i]; cdf[i] = acc; }
-                    const total = cdf[255] || 1;
-                    for (let i = 0; i < 256; i++) cdf[i] = Math.round((cdf[i] / total) * 255);
-                    cdfs.push(cdf);
-                }
-            }
-
-            const out = new Uint8ClampedArray(data.length);
-            for (let y = 0; y < height; y++) {
-                const ty = Math.min(Math.floor(y / tileH), tiles - 1);
-                const fy = (y - ty * tileH) / tileH;
-                for (let x = 0; x < width; x++) {
-                    const tx = Math.min(Math.floor(x / tileW), tiles - 1);
-                    const fx = (x - tx * tileW) / tileW;
-
-                    const val = gray[y * width + x];
-                    const c00 = cdfs[ty * tiles + tx][val];
-                    const c10 = cdfs[ty * tiles + Math.min(tx + 1, tiles - 1)][val];
-                    const c01 = cdfs[Math.min(ty + 1, tiles - 1) * tiles + tx][val];
-                    const c11 = cdfs[Math.min(ty + 1, tiles - 1) * tiles + Math.min(tx + 1, tiles - 1)][val];
-
-                    const top = c00 * (1 - fx) + c10 * fx;
-                    const bottom = c01 * (1 - fx) + c11 * fx;
-                    const result = Math.round(top * (1 - fy) + bottom * fy);
-
-                    const idx = (y * width + x) * 4;
-                    out[idx] = out[idx + 1] = out[idx + 2] = result;
-                    out[idx + 3] = 255;
-                }
-            }
-            return new ImageData(out, width, height);
-        }
-
-        function applyLuminanceThreshold(imageData, threshold = 128) {
-            const { width, height, data } = imageData;
-            const out = new Uint8ClampedArray(data.length);
-            for (let i = 0; i < data.length; i += 4) {
-                const y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-                const v = y >= threshold ? 255 : 0;
-                out[i] = out[i + 1] = out[i + 2] = v;
-                out[i + 3] = 255;
-            }
-            return new ImageData(out, width, height);
-        }
-
-        function applyContrast(imageData, factor = 1.5) {
-            const d = new Uint8ClampedArray(imageData.data);
-            const intercept = 128 * (1 - factor);
-            for (let i = 0; i < d.length; i += 4) {
-                d[i]     = d[i]     * factor + intercept;
-                d[i + 1] = d[i + 1] * factor + intercept;
-                d[i + 2] = d[i + 2] * factor + intercept;
-            }
-            return new ImageData(d, imageData.width, imageData.height);
-        }
-
-        function downscaleImageData(imageData, factor) {
-            const srcW = imageData.width;
-            const srcH = imageData.height;
-            const dstW = Math.round(srcW * factor);
-            const dstH = Math.round(srcH * factor);
-
-            if (!reusableDownscaleSrc) reusableDownscaleSrc = document.createElement('canvas');
-            reusableDownscaleSrc.width = srcW;
-            reusableDownscaleSrc.height = srcH;
-            reusableDownscaleSrc.getContext('2d').putImageData(imageData, 0, 0);
-
-            if (!reusableDownscaleDst) reusableDownscaleDst = document.createElement('canvas');
-            reusableDownscaleDst.width = dstW;
-            reusableDownscaleDst.height = dstH;
-            const dstCtx = reusableDownscaleDst.getContext('2d', { willReadFrequently: true });
-            dstCtx.imageSmoothingEnabled = true;
-            dstCtx.drawImage(reusableDownscaleSrc, 0, 0, dstW, dstH);
-
-            return dstCtx.getImageData(0, 0, dstW, dstH);
-        }
-
-        function extractOverlappingTiles(imageData, grid = 3, spanRatio = 0.55, upscale = 1.3) {
-            const { width, height } = imageData;
-            if (!reusableSrcCanvas) reusableSrcCanvas = document.createElement('canvas');
-            reusableSrcCanvas.width = width;
-            reusableSrcCanvas.height = height;
-            reusableSrcCanvas.getContext('2d').putImageData(imageData, 0, 0);
-
-            if (!reusableTileCanvas) reusableTileCanvas = document.createElement('canvas');
-
-            const offsets = [];
-            const step = (1 - spanRatio) / (grid - 1);
-            for (let i = 0; i < grid; i++) offsets.push(i * step);
-
-            const tiles = [];
-            const tileW = Math.min(1200, Math.round(width * spanRatio * upscale));
-            const tileH = Math.min(1200, Math.round(height * spanRatio * upscale));
-
-            reusableTileCanvas.width = tileW;
-            reusableTileCanvas.height = tileH;
-            const tileCtx = reusableTileCanvas.getContext('2d', { willReadFrequently: true });
-            tileCtx.imageSmoothingEnabled = true;
-
-            for (const oy of offsets) {
-                for (const ox of offsets) {
-                    const sx = Math.floor(width * ox);
-                    const sy = Math.floor(height * oy);
-                    const sw = Math.floor(width * spanRatio);
-                    const sh = Math.floor(height * spanRatio);
-                    tileCtx.drawImage(reusableSrcCanvas, sx, sy, sw, sh, 0, 0, tileW, tileH);
-                    tiles.push(tileCtx.getImageData(0, 0, tileW, tileH));
-                }
-            }
-            return tiles;
-        }
-
-        // ============================================================
-        //  ФОНАРИК
-        // ============================================================
         async function checkTorchSupport() {
             const btnTorch = document.getElementById('btn-torch');
             try {
@@ -1420,12 +1121,8 @@
                 if (track && track.getCapabilities) {
                     const caps = track.getCapabilities();
                     torchSupported = !!caps.torch;
-                } else {
-                    torchSupported = false;
                 }
-            } catch (e) {
-                torchSupported = false;
-            }
+            } catch (e) {}
             btnTorch.disabled = !torchSupported;
         }
 
@@ -1441,21 +1138,16 @@
                 torchOn = on;
                 btnTorch.classList.toggle('active', on);
             } catch (e) {
-                showToast('Фонарик недоступен');
                 torchSupported = false;
                 btnTorch.disabled = true;
             }
         }
 
-        // ============================================================
-        //  СКАН ФАЙЛА
-        // ============================================================
         async function onFileSelected(event) {
             const file = event.target.files?.[0];
             if (!file) return;
 
             if (scanningActive) await stopScanning();
-            document.getElementById('scan-error').style.display = 'none';
 
             try {
                 const results = await ZXingWASM.readBarcodesFromImageFile(file, {
@@ -1469,17 +1161,14 @@
                 if (results && results.length > 0 && results[0].text) {
                     handleScanResult(results[0].text, results[0]);
                 } else {
-                    throw new Error('Код не найден');
+                    alert('Код не найден');
                 }
             } catch (err) {
-                showScanError('Не удалось распознать файл', 'Попробуйте другое изображение.');
+                alert('Не удалось распознать файл');
             }
             event.target.value = '';
         }
 
-        // ============================================================
-        //  УСПЕШНЫЙ СКАН
-        // ============================================================
         function onScanSuccess(decodedText, decodedResult) {
             const rawText = String(decodedText);
             const now = Date.now();
@@ -1495,14 +1184,10 @@
             handleScanResult(rawText, decodedResult);
         }
 
-        // ============================================================
-        //  РЕЗУЛЬТАТ
-        // ============================================================
         function handleScanResult(rawText, decodedResult) {
             const displayText = cleanScanText(rawText);
             const isGS1 = isGS1Text(rawText);
             const gs1RawData = isGS1 ? stripSymbologyPrefix(rawText) : null;
-            const hasHidden = rawText !== displayText;
 
             const bodyEl = document.getElementById('scan-modal-body');
             const actionsEl = document.getElementById('scan-modal-actions');
@@ -1520,18 +1205,6 @@
             textSpan.innerHTML = `<strong>Результат:</strong> ${escapeHtml(displayText)}`;
             wrap.appendChild(textSpan);
             bodyEl.appendChild(wrap);
-
-            if (hasHidden) {
-                const details = document.createElement('details');
-                details.className = 'raw-details';
-                const summary = document.createElement('summary');
-                summary.textContent = 'Показать исходные данные';
-                const rawCode = document.createElement('code');
-                rawCode.textContent = rawText.replace(/\x1D/g, '␝');
-                details.appendChild(summary);
-                details.appendChild(rawCode);
-                bodyEl.appendChild(details);
-            }
 
             const genBtn = document.createElement('button');
             genBtn.className = 'btn-regen';
@@ -1581,9 +1254,6 @@
             generateQR();
         }
 
-        // ============================================================
-        //  ГЕНЕРАТОР
-        // ============================================================
         function initGenerator() {
             document.getElementById('generate-btn').addEventListener('click', generateQR);
 
@@ -1594,7 +1264,6 @@
                         input.dataset.raw = input.value;
                     } else if (!input.dataset.raw) {
                         e.target.checked = false;
-                        showToast('Нет GS1-данных');
                         return;
                     }
                 } else {
@@ -1627,7 +1296,7 @@
             const generateBtn = document.getElementById('generate-btn');
 
             const inputText = input.value.trim();
-            if (!inputText) { alert('Введите текст или ссылку.'); return; }
+            if (!inputText) { alert('Введите текст'); return; }
             if (generateBtn.disabled) return;
             generateBtn.disabled = true;
 
@@ -1637,7 +1306,6 @@
                 textToEncode = input.dataset.raw;
                 isGS1 = true;
             }
-            if (textToEncode.indexOf('\x1D') !== -1) isGS1 = true;
 
             canvasContainer.innerHTML = '';
             genResult.style.display = 'none';
@@ -1645,7 +1313,7 @@
 
             QRCode.toCanvas(textToEncode, { width: 200, margin: 2 }, (error, canvas) => {
                 generateBtn.disabled = false;
-                if (error) { alert('Не удалось сгенерировать QR-код.'); return; }
+                if (error) { alert('Ошибка генерации'); return; }
                 canvasContainer.appendChild(canvas);
                 lastGeneratedCanvas = canvas;
                 lastGeneratedText = inputText;
@@ -1660,13 +1328,13 @@
         }
 
         function shareQRImage(canvas, text) {
-            if (!canvas) { shareText(text); return; }
+            if (!canvas) return;
             canvas.toBlob(async (blob) => {
-                if (!blob) { shareText(text); return; }
+                if (!blob) return;
                 const file = new File([blob], 'qr-code.png', { type: 'image/png' });
                 if (navigator.canShare && navigator.canShare({ files: [file] })) {
                     try { await navigator.share({ files: [file], title: 'QR-код', text: text }); return; }
-                    catch (e) { if (e.name === 'AbortError') return; }
+                    catch (e) {}
                 }
                 downloadQRImage(canvas);
             }, 'image/png');
@@ -1681,35 +1349,9 @@
                 a.href = url; a.download = 'qr-code.png';
                 document.body.appendChild(a); a.click(); document.body.removeChild(a);
                 URL.revokeObjectURL(url);
-                showToast('💾 QR-код скачан');
             }, 'image/png');
         }
 
-        async function shareText(text) {
-            if (navigator.share) {
-                try { await navigator.share({ title: 'QR-код', text: text }); return; }
-                catch (e) { if (e.name === 'AbortError') return; }
-            }
-            try { await navigator.clipboard.writeText(text); showToast('📋 Скопировано'); }
-            catch (e) { prompt('Скопируйте:', text); }
-        }
-
-        function showToast(message) {
-            let toast = document.getElementById('app-toast');
-            if (!toast) {
-                toast = document.createElement('div');
-                toast.id = 'app-toast';
-                document.body.appendChild(toast);
-            }
-            toast.textContent = message;
-            toast.style.opacity = '1';
-            clearTimeout(toast._timer);
-            toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2200);
-        }
-
-        // ============================================================
-        //  ИСТОРИЯ
-        // ============================================================
         const HISTORY_KEY = 'qr_tool_history';
 
         function getHistory() {
@@ -1718,7 +1360,7 @@
                 if (!stored) return [];
                 const parsed = JSON.parse(stored);
                 if (!Array.isArray(parsed)) return [];
-                return parsed.filter(item => item && typeof item.text === 'string' && typeof item.type === 'string');
+                return parsed;
             } catch (e) { return []; }
         }
 
@@ -1736,12 +1378,9 @@
 
         function initHistoryControls() {
             document.getElementById('clear-all-btn').addEventListener('click', () => {
-                const count = getHistory().length;
-                if (count === 0) return;
-                if (confirm(`Очистить историю? (${count} записей)`)) {
+                if (confirm('Очистить историю?')) {
                     saveHistory([]);
                     renderHistory();
-                    showToast('🗑 История очищена');
                 }
             });
         }
@@ -1803,18 +1442,15 @@
 
         function deleteHistoryItem(index) {
             const history = getHistory();
-            const item = history[index];
-            if (!item) return;
-            if (confirm(`Удалить «${item.text.substring(0, 40)}...»?`)) {
+            if (confirm('Удалить запись?')) {
                 history.splice(index, 1);
                 saveHistory(history);
                 renderHistory();
-                showToast('🗑 Удалено');
             }
         }
 
         function escapeHtml(str) {
-            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         }
     </script>
 </body>
