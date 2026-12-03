@@ -280,9 +280,6 @@ body {
 <script>
 'use strict';
 
-/* ============================================================
-   КОНФИГУРАЦИЯ ДВИЖКА
-   ============================================================ */
 const CFG = {
     SCAN_MIN_INTERVAL_MS: 30,
     FRAME_BUDGET_MS: 70,
@@ -314,9 +311,6 @@ const DECODE_OPTS = {
     tryDownscale: false
 };
 
-/* ============================================================
-   СОСТОЯНИЕ
-   ============================================================ */
 let currentStream = null;
 let scanningActive = false;
 let scanPaused = false;
@@ -366,12 +360,8 @@ let integralA = null, integralB = null, integralDim = 0;
 let morphTmp = null, morphDim = 0;
 let claheCdfs = null;
 
-// [УЛУЧШЕНИЕ 3] Кэш grayscale для measureLight
 let lastTinyGray = null;
 
-/* ============================================================
-   ИНИЦИАЛИЗАЦИЯ
-   ============================================================ */
 document.addEventListener('DOMContentLoaded', () => {
     if (typeof ZXingWASM === 'undefined') {
         showScanError('Библиотека zxing-wasm не загружена',
@@ -386,9 +376,6 @@ document.addEventListener('DOMContentLoaded', () => {
     renderHistory();
 });
 
-/* ============================================================
-   ВКЛАДКИ
-   ============================================================ */
 function switchTab(tabId) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === tabId));
@@ -399,9 +386,6 @@ function initTabs() {
     document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 }
 
-/* ============================================================
-   МОДАЛКА
-   ============================================================ */
 function initScanModal() {
     document.getElementById('scan-modal-close').addEventListener('click', closeScanModal);
     document.getElementById('scan-modal-overlay').addEventListener('click', e => {
@@ -428,14 +412,15 @@ function openScanModal() {
     o.querySelector('.scan-modal').scrollTop = 0;
     setTimeout(() => document.getElementById('scan-modal-close').focus(), 80);
 }
+
+// [ИСПРАВЛЕНО] Очищаем overlay и сбрасываем successShape при закрытии модалки
 function closeScanModal() {
     document.getElementById('scan-modal-overlay').classList.remove('show');
     document.body.style.overflow = '';
+    successShape = null;
+    clearOverlay();
 }
 
-/* ============================================================
-   GRAYSCALE УТИЛИТЫ
-   ============================================================ */
 function toGray(imageData) {
     const d = imageData.data;
     const g = new Uint8Array(imageData.width * imageData.height);
@@ -454,7 +439,6 @@ function grayToImageData(g, w, h) {
     return new ImageData(out, w, h);
 }
 
-// [БАГ #3 ИСПРАВЛЕН] ensureCanvas принимает canvas напрямую
 function ensureCanvas(canvas, w, h) {
     if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
@@ -476,7 +460,6 @@ function scaleGrayObj(g, w, h, factor) {
     return { gray: toGray(id), width: dw, height: dh, scale: factor };
 }
 
-// [БАГ #2 ИСПРАВЛЕН] grabRegion возвращает null при малых размерах
 function grabRegion(sx, sy, sw, sh, targetSide) {
     sx = Math.max(0, Math.min(videoW - 8, Math.round(sx)));
     sy = Math.max(0, Math.min(videoH - 8, Math.round(sy)));
@@ -499,9 +482,6 @@ function grabRegion(sx, sy, sw, sh, targetSide) {
     };
 }
 
-/* ============================================================
-   БИНАРИЗАЦИЯ
-   ============================================================ */
 function ensureIntegral(w, h) {
     const need = (w + 1) * (h + 1);
     if (integralDim !== need || !integralA) {
@@ -595,9 +575,6 @@ function otsuBin(g) {
     return out;
 }
 
-/* ============================================================
-   МОРФОЛОГИЯ
-   ============================================================ */
 function ensureMorph(n) {
     if (morphDim !== n || !morphTmp) { morphTmp = new Uint8Array(n); morphDim = n; }
 }
@@ -648,9 +625,6 @@ function minFilter(g, w, h, r) {
 function morphOpen(g, w, h, r) { return maxFilter(minFilter(g, w, h, r), w, h, r); }
 function morphClose(g, w, h, r) { return minFilter(maxFilter(g, w, h, r), w, h, r); }
 
-/* ============================================================
-   ПРОЧИЕ УЛУЧШЕНИЯ
-   ============================================================ */
 function contrastGray(g, factor) {
     const out = new Uint8Array(g.length);
     const inter = 128 * (1 - factor);
@@ -729,9 +703,6 @@ function claheGray(g, w, h, tiles, clipLimit) {
     return out;
 }
 
-/* ============================================================
-   НАБОРЫ МЕТОДОВ
-   ============================================================ */
 const LIGHT_METHODS = [
     { n: 'CLAHE',            f: (g, w, h) => claheGray(g, w, h, 6, 2.0) },
     { n: 'Otsu',             f: (g) => otsuBin(g) },
@@ -758,9 +729,6 @@ const HEAVY_METHODS = [
     { n: 'Mean-C4+CLOSE',              f: (g, w, h) => morphClose(adaptiveMeanBin(g, w, h, 21, 4), w, h, 1) }
 ];
 
-/* ============================================================
-   ДЕКОДЕР
-   ============================================================ */
 async function decodeGray(g, w, h, mapper, label) {
     try {
         const id = grayToImageData(g, w, h);
@@ -781,15 +749,11 @@ async function decodeImageData(id, mapper, label) {
     return null;
 }
 
-/* ============================================================
-   ДЕТЕКТОР ОБЛАСТИ КОДА
-   ============================================================ */
 function detectROI() {
     if (!tinyCtx || !videoW) return null;
     const tw = tinyCanvas.width, th = tinyCanvas.height;
     const id = tinyCtx.getImageData(0, 0, tw, th);
     const g = toGray(id);
-    // [УЛУЧШЕНИЕ 3] Кэшируем grayscale для measureLight
     lastTinyGray = g;
     const B = 12;
     const bx = Math.floor(tw / B), by = Math.floor(th / B);
@@ -844,9 +808,6 @@ function detectROI() {
     return { sx, sy, sw, sh, score: best.score, ts: Date.now(), tries: 0 };
 }
 
-/* ============================================================
-   ОВЕРЛЕЙ
-   ============================================================ */
 function coverTransform() {
     const reader = document.getElementById('reader');
     const dw = reader.clientWidth, dh = reader.clientHeight;
@@ -902,9 +863,6 @@ function clearOverlay() {
     ctx.clearRect(0, 0, ov.width, ov.height);
 }
 
-/* ============================================================
-   HUD / СТАТУС
-   ============================================================ */
 function setStatus(text, kind) {
     const el = document.getElementById('scan-status');
     el.textContent = text;
@@ -921,10 +879,6 @@ function updateHud() {
     document.getElementById('hud-light').classList.toggle('on', lastAvgLight >= 0 && lastAvgLight < CFG.DARK_THRESHOLD);
 }
 
-/* ============================================================
-   АНАЛИЗ ОСВЕЩЕНИЯ + АВТО-ФОНАРИК
-   ============================================================ */
-// [УЛУЧШЕНИЕ 3] Используем кэш lastTinyGray
 function measureLight() {
     if (!lastTinyGray) return -1;
     let sum = 0, n = 0;
@@ -947,9 +901,6 @@ async function maybeAutoTorch(avg) {
     }
 }
 
-/* ============================================================
-   СКАНЕР: СТАРТ / СТОП
-   ============================================================ */
 function initScanner() {
     document.getElementById('btn-start').addEventListener('click', () => {
         if (scanningActive || isStopping) stopScanning(); else startScanning();
@@ -1097,13 +1048,11 @@ async function stopScanning() {
     scaleSrcCanvas = scaleSrcCtx = null;
     scaleDstCanvas = scaleDstCtx = null;
     burst = []; roiCache = null;
-    // [БАГ #1 ИСПРАВЛЕН] successShape сохраняем для показа рамки
     frameCounter = 0; noResultFrames = 0; lastAvgLight = -1; lastTinyGray = null;
     aggressive = forceAggressive;
     lastScanText = ''; lastScanTime = 0;
     torchSupported = false; torchOn = false;
 
-    // [БАГ #1 ИСПРАВЛЕН] Не стираем overlay, если есть successShape
     if (!successShape) clearOverlay();
     hideStatus(); updateHud();
     resetStartButton();
@@ -1113,9 +1062,6 @@ async function stopScanning() {
     isStopping = false;
 }
 
-/* ============================================================
-   ГЛАВНЫЙ ЦИКЛ
-   ============================================================ */
 async function scanLoop() {
     if (!scanningActive) return;
     const now = performance.now();
@@ -1168,7 +1114,6 @@ async function scanLoop() {
             roiCache = null;
         }
 
-        // [БАГ #2 ИСПРАВЛЕН] Обработка null от grabRegion
         if (roiCache && budgetLeft()) {
             const reg = grabRegion(roiCache.sx, roiCache.sy, roiCache.sw, roiCache.sh, CFG.ROI_TARGET_SIDE);
             if (reg) {
@@ -1200,7 +1145,6 @@ async function scanLoop() {
             if (hit) { await onSuccess(hit); return; }
         }
 
-        // [УЛУЧШЕНИЕ 6] Всегда добавляем в burst, без проверки бюджета
         const small = burstScale < 1
             ? scaleGrayObj(toGray(fullId), videoW, videoH, burstScale)
             : { gray: toGray(fullId), width: videoW, height: videoH, scale: 1 };
@@ -1238,7 +1182,7 @@ async function scanLoop() {
                 const sx = videoW * (gx * step), sy = videoH * (gy * step);
                 const sw = videoW * span, sh = videoH * span;
                 const reg = grabRegion(sx, sy, sw, sh, 720);
-                if (!reg) continue;  // [БАГ #2 ИСПРАВЛЕН]
+                if (!reg) continue;
                 hit = await decodeGray(reg.gray, reg.width, reg.height, reg.mapper, 'тайл');
                 if (hit) { tileCursor = (idx + 1) % total; await onSuccess(hit); return; }
                 if (aggressive && budgetLeft()) {
@@ -1271,9 +1215,6 @@ async function scanLoop() {
     if (scanningActive) scanningFrameId = requestAnimationFrame(scanLoop);
 }
 
-/* ============================================================
-   УСПЕХ: рамка → пауза → модалка
-   ============================================================ */
 async function onSuccess(hit) {
     const raw = String(hit.result.text);
     const now = Date.now();
@@ -1287,7 +1228,6 @@ async function onSuccess(hit) {
     scanPaused = true;
     if (scanningFrameId !== null) { cancelAnimationFrame(scanningFrameId); scanningFrameId = null; }
 
-    // [УЛУЧШЕНИЕ 5] Упрощённая обработка position
     let pts = [];
     const rp = hit.result.position;
     if (rp && rp.topLeft && rp.bottomRight) {
@@ -1315,9 +1255,6 @@ async function onSuccess(hit) {
     handleScanResult(raw, hit.result, hit.label);
 }
 
-/* ============================================================
-   ФОНАРИК
-   ============================================================ */
 async function checkTorchSupport() {
     const b = document.getElementById('btn-torch');
     torchSupported = false;
@@ -1350,9 +1287,6 @@ async function setTorch(on, silent) {
     }
 }
 
-/* ============================================================
-   РЕЗУЛЬТАТ
-   ============================================================ */
 function handleScanResult(rawText, decodedResult, label) {
     const displayText = cleanScanText(rawText);
     const isGS1 = isGS1Text(rawText);
@@ -1429,9 +1363,6 @@ function useScannedText(text, rawText) {
     generateQR();
 }
 
-/* ============================================================
-   ГЕНЕРАТОР
-   ============================================================ */
 function initGenerator() {
     document.getElementById('generate-btn').addEventListener('click', generateQR);
     document.getElementById('gs1-mode-checkbox').addEventListener('change', e => {
@@ -1517,9 +1448,6 @@ function downloadQRImage(canvas) {
     }, 'image/png');
 }
 
-/* ============================================================
-   ТОСТ / ОШИБКИ
-   ============================================================ */
 function showToast(msg) {
     let t = document.getElementById('app-toast');
     if (!t) {
@@ -1545,9 +1473,6 @@ function showScanError(title, message, details) {
     }
 }
 
-/* ============================================================
-   ИСТОРИЯ
-   ============================================================ */
 const HISTORY_KEY = 'qr_tool_history';
 function getHistory() {
     try {
