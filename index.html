@@ -547,6 +547,7 @@
         .detection-status.visible { opacity: 1; }
         .detection-status.found { background: rgba(40, 167, 69, 0.85); }
         .detection-status.searching { background: rgba(108, 99, 255, 0.85); }
+        .detection-status.zooming { background: rgba(255, 152, 0, 0.85); }
 
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
@@ -626,6 +627,9 @@
         </div>
     </div>
 
+    <!-- jsQR — быстрый детектор координат QR (работает везде, включая Safari) -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <!-- zxing-wasm — надёжное декодирование повреждённых кодов -->
     <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@1.3.5/dist/iife/reader/index.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.4.4/qrcode.min.js"></script>
 
@@ -645,6 +649,8 @@
 
         let captureCanvas = null;
         let captureCtx = null;
+        let virtualCanvas = null;
+        let virtualCtx = null;
 
         const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
         const BURST_SIZE = isMobileDevice ? 2 : 3;
@@ -681,18 +687,29 @@
         let videoNaturalWidth = 0;
         let videoNaturalHeight = 0;
 
-        let lastDetectedBarcode = null;
+        // Последние координаты QR в координатах ВИРТУАЛЬНОГО кадра
+        let lastQRCorners = null; // {tl, tr, br, bl} в пикселях виртуального кадра
+        let lastQRCenterVirtual = null; // {x, y} в координатах виртуального кадра
         let lastDetectionTime = 0;
+        let isDecodingInProgress = false; // Флаг: уже начали декодирование (не трогаем камеру)
+
+        // Throttle для jsQR
+        let lastJsQRTime = 0;
+        const JSQR_INTERVAL_MS = 100; // 10 раз в секунду
 
         // ============================================================
         //  ИНИЦИАЛИЗАЦИЯ
         // ============================================================
         document.addEventListener('DOMContentLoaded', () => {
+            if (typeof jsQR === 'undefined') {
+                showScanError('Библиотека jsQR не загружена', 'Проверьте интернет-соединение. Если вы видите ошибку 401, ваш прокси-сервер блокирует cdn.jsdelivr.net');
+                return;
+            }
             if (typeof ZXingWASM === 'undefined') {
                 showScanError('Библиотека zxing-wasm не загружена', 'Проверьте интернет-соединение.');
                 return;
             }
-            console.log('✓ zxing-wasm загружен');
+            console.log('✓ jsQR и zxing-wasm загружены');
 
             initTabs();
             initScanner();
@@ -734,6 +751,17 @@
                 const overlay = document.getElementById('scan-modal-overlay');
                 if (!overlay.classList.contains('show')) return;
                 if (e.key === 'Escape') { closeScanModal(); return; }
+                if (e.key === 'Tab') {
+                    const modal = overlay.querySelector('.scan-modal');
+                    const focusables = modal.querySelectorAll(
+                        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+                    );
+                    if (focusables.length === 0) return;
+                    const first = focusables[0];
+                    const last = focusables[focusables.length - 1];
+                    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+                    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+                }
             });
         }
 
@@ -741,6 +769,9 @@
             const overlay = document.getElementById('scan-modal-overlay');
             overlay.classList.add('show');
             document.body.style.overflow = 'hidden';
+            const modal = overlay.querySelector('.scan-modal');
+            modal.scrollTop = 0;
+            setTimeout(() => document.getElementById('scan-modal-close').focus(), 100);
         }
 
         function closeScanModal() {
@@ -764,9 +795,39 @@
         }
 
         // ============================================================
+        //  ОБНАРУЖЕНИЕ QR через jsQR (быстро, возвращает координаты)
+        // ============================================================
+        function detectWithJsQR(imageData) {
+            // Throttle
+            const now = Date.now();
+            if (now - lastJsQRTime < JSQR_INTERVAL_MS) {
+                return null; // Пропускаем, используем последний результат
+            }
+            lastJsQRTime = now;
+
+            try {
+                const result = jsQR(imageData.data, imageData.width, imageData.height, {
+                    inversionAttempts: 'dontInvert'
+                });
+                if (result && result.location) {
+                    return {
+                        tl: result.location.topLeftCorner,
+                        tr: result.location.topRightCorner,
+                        br: result.location.bottomRightCorner,
+                        bl: result.location.bottomLeftCorner,
+                        data: result.data
+                    };
+                }
+                return null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        // ============================================================
         //  РИСОВАНИЕ РАМКИ
         // ============================================================
-        function drawDetectionFrame(result, vw, vh) {
+        function drawDetectionFrame(cornersVirtual, virtW, virtH, clampedX, clampedY) {
             const overlay = document.getElementById('reader-overlay');
             const ctx = overlay.getContext('2d');
             const readerEl = document.getElementById('reader');
@@ -774,6 +835,7 @@
             const displayWidth = readerEl.clientWidth;
             const displayHeight = readerEl.clientHeight;
 
+            // Меняем размер overlay только если изменился
             if (overlay.width !== displayWidth || overlay.height !== displayHeight) {
                 overlay.width = displayWidth;
                 overlay.height = displayHeight;
@@ -781,10 +843,20 @@
 
             ctx.clearRect(0, 0, displayWidth, displayHeight);
 
-            if (!result || !result.points || result.points.length < 4) {
-                return;
-            }
+            if (!cornersVirtual) return;
 
+            const vw = videoNaturalWidth;
+            const vh = videoNaturalHeight;
+
+            // Переводим координаты из виртуального кадра в видео
+            const videoCorners = {
+                tl: { x: clampedX + cornersVirtual.tl.x, y: clampedY + cornersVirtual.tl.y },
+                tr: { x: clampedX + cornersVirtual.tr.x, y: clampedY + cornersVirtual.tr.y },
+                br: { x: clampedX + cornersVirtual.br.x, y: clampedY + cornersVirtual.br.y },
+                bl: { x: clampedX + cornersVirtual.bl.x, y: clampedY + cornersVirtual.bl.y }
+            };
+
+            // object-fit: cover — рассчитываем масштаб и смещение
             const videoAspect = vw / vh;
             const displayAspect = displayWidth / displayHeight;
 
@@ -801,31 +873,74 @@
                 offsetY = (displayHeight - vh * scaleY) / 2;
             }
 
+            // Переводим в экранные координаты
+            const screenCorners = {
+                tl: { x: videoCorners.tl.x * scaleX + offsetX, y: videoCorners.tl.y * scaleY + offsetY },
+                tr: { x: videoCorners.tr.x * scaleX + offsetX, y: videoCorners.tr.y * scaleY + offsetY },
+                br: { x: videoCorners.br.x * scaleX + offsetX, y: videoCorners.br.y * scaleY + offsetY },
+                bl: { x: videoCorners.bl.x * scaleX + offsetX, y: videoCorners.bl.y * scaleY + offsetY }
+            };
+
+            // Рисуем рамку
             ctx.strokeStyle = '#00ff88';
-            ctx.lineWidth = 4;
+            ctx.lineWidth = 3;
             ctx.shadowColor = '#00ff88';
-            ctx.shadowBlur = 16;
+            ctx.shadowBlur = 12;
             ctx.beginPath();
-            
-            for (let i = 0; i < result.points.length; i++) {
-                const p = result.points[i];
-                const screenX = p.x * scaleX + offsetX;
-                const screenY = p.y * scaleY + offsetY;
-                
-                if (i === 0) {
-                    ctx.moveTo(screenX, screenY);
-                } else {
-                    ctx.lineTo(screenX, screenY);
-                }
-            }
+            ctx.moveTo(screenCorners.tl.x, screenCorners.tl.y);
+            ctx.lineTo(screenCorners.tr.x, screenCorners.tr.y);
+            ctx.lineTo(screenCorners.br.x, screenCorners.br.y);
+            ctx.lineTo(screenCorners.bl.x, screenCorners.bl.y);
             ctx.closePath();
             ctx.stroke();
+
+            // Уголки (более толстые)
+            const cornerLen = 20;
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = '#00ffaa';
+            ctx.shadowBlur = 16;
+
+            // Функция для рисования уголка
+            function drawCorner(corner, dx1, dy1, dx2, dy2) {
+                ctx.beginPath();
+                ctx.moveTo(corner.x + dx1 * cornerLen, corner.y + dy1 * cornerLen);
+                ctx.lineTo(corner.x, corner.y);
+                ctx.lineTo(corner.x + dx2 * cornerLen, corner.y + dy2 * cornerLen);
+                ctx.stroke();
+            }
+
+            // Направления уголков (наружу от центра рамки)
+            const center = {
+                x: (screenCorners.tl.x + screenCorners.br.x) / 2,
+                y: (screenCorners.tl.y + screenCorners.br.y) / 2
+            };
+
+            function getCornerDirections(corner) {
+                const dx = corner.x - center.x;
+                const dy = corner.y - center.y;
+                return {
+                    sx: dx > 0 ? 1 : -1,
+                    sy: dy > 0 ? 1 : -1
+                };
+            }
+
+            // Верхний левый
+            let dir = getCornerDirections(screenCorners.tl);
+            drawCorner(screenCorners.tl, 0, dir.sy, dir.sx, 0);
+            // Верхний правый
+            dir = getCornerDirections(screenCorners.tr);
+            drawCorner(screenCorners.tr, dir.sx, 0, 0, dir.sy);
+            // Нижний правый
+            dir = getCornerDirections(screenCorners.br);
+            drawCorner(screenCorners.br, 0, dir.sy, dir.sx, 0);
+            // Нижний левый
+            dir = getCornerDirections(screenCorners.bl);
+            drawCorner(screenCorners.bl, dir.sx, 0, 0, dir.sy);
         }
 
         // ============================================================
         //  АВТОНАВЕДЕНИЕ И АВТОЗУМ
         // ============================================================
-        
         function applyVideoTransform() {
             const videoEl = document.getElementById('reader-video');
             const overlay = document.getElementById('reader-overlay');
@@ -895,15 +1010,18 @@
             targetVirtualZoom = 1.0;
             targetCenterX = 0.5;
             targetCenterY = 0.5;
-            lastDetectedBarcode = null;
+            lastQRCorners = null;
+            lastQRCenterVirtual = null;
             startAnimation();
 
             const overlay = document.getElementById('reader-overlay');
-            const ctx = overlay.getContext('2d');
-            ctx.clearRect(0, 0, overlay.width, overlay.height);
+            if (overlay) {
+                const ctx = overlay.getContext('2d');
+                ctx.clearRect(0, 0, overlay.width, overlay.height);
+            }
 
             const status = document.getElementById('detection-status');
-            status.classList.remove('visible', 'found', 'searching');
+            status.classList.remove('visible', 'found', 'searching', 'zooming');
         }
 
         async function applyHardwareZoom(zoom) {
@@ -961,6 +1079,11 @@
                 resetStartButton();
                 return;
             }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showScanError('Браузер не поддерживает камеру', 'navigator.mediaDevices.getUserMedia отсутствует.');
+                resetStartButton();
+                return;
+            }
 
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
@@ -983,10 +1106,16 @@
 
                 videoNaturalWidth = videoEl.videoWidth;
                 videoNaturalHeight = videoEl.videoHeight;
+
+                // Фиксированный размер captureCanvas
                 captureCanvas = document.createElement('canvas');
                 captureCanvas.width = videoNaturalWidth;
                 captureCanvas.height = videoNaturalHeight;
                 captureCtx = captureCanvas.getContext('2d', { willReadFrequently: true });
+
+                // Отдельный canvas для виртуального кадра
+                virtualCanvas = document.createElement('canvas');
+                virtualCtx = virtualCanvas.getContext('2d', { willReadFrequently: true });
 
                 console.log(`✓ Камера запущена (${videoNaturalWidth}×${videoNaturalHeight})`);
 
@@ -1021,7 +1150,27 @@
 
             } catch (err) {
                 console.error('Не удалось запустить камеру:', err);
-                showScanError('Не удалось запустить камеру', 'Проверьте разрешения и HTTPS.');
+                let devices = [];
+                try {
+                    const list = await navigator.mediaDevices.enumerateDevices();
+                    devices = list
+                        .filter(d => d.kind === 'videoinput')
+                        .map(d => ({ label: d.label || '(без имени)', id: d.deviceId ? d.deviceId.substring(0, 8) + '…' : '—' }));
+                } catch (e) {}
+
+                showScanError(
+                    'Не удалось запустить камеру',
+                    'Проверьте разрешения и что страница открыта по HTTPS.',
+                    {
+                        error: `${err?.name || 'Error'}: ${err?.message || String(err)}`,
+                        devices,
+                        diagnostics: {
+                            isSecureContext: window.isSecureContext,
+                            protocol: window.location.protocol,
+                            userAgent: navigator.userAgent
+                        }
+                    }
+                );
                 resetStartButton();
             }
         }
@@ -1036,8 +1185,10 @@
                     const vw = videoNaturalWidth;
                     const vh = videoNaturalHeight;
 
+                    // Рисуем полный кадр на captureCanvas (фиксированный размер)
                     captureCtx.drawImage(videoEl, 0, 0, vw, vh);
 
+                    // Расчёт виртуального кадра (с учётом зума и панорамирования)
                     const virtW = Math.max(100, Math.round(vw / virtualZoom));
                     const virtH = Math.max(100, Math.round(vh / virtualZoom));
 
@@ -1047,34 +1198,118 @@
                     const clampedX = Math.max(0, Math.min(vw - virtW, virtX));
                     const clampedY = Math.max(0, Math.min(vh - virtH, virtY));
 
-                    captureCanvas.width = virtW;
-                    captureCanvas.height = virtH;
-                    captureCtx.drawImage(videoEl, clampedX, clampedY, virtW, virtH, 0, 0, virtW, virtH);
+                    // Рисуем виртуальный кадр на ОТДЕЛЬНОМ canvas
+                    virtualCanvas.width = virtW;
+                    virtualCanvas.height = virtH;
+                    virtualCtx.drawImage(
+                        captureCanvas,
+                        clampedX, clampedY, virtW, virtH,
+                        0, 0, virtW, virtH
+                    );
 
-                    const virtualFrame = captureCtx.getImageData(0, 0, virtW, virtH);
+                    const virtualFrame = virtualCtx.getImageData(0, 0, virtW, virtH);
 
-                    // === ДЕКОДИРОВАНИЕ через zxing-wasm ===
-                    let hit = await tryDecode(virtualFrame);
+                    // === ШАГ 1: Быстрое обнаружение QR через jsQR ===
+                    const jsqrResult = detectWithJsQR(virtualFrame);
+                    const status = document.getElementById('detection-status');
 
-                    if (hit && hit.text) {
-                        // Рисуем рамку вокруг найденного кода
-                        drawDetectionFrame(hit, vw, vh);
+                    if (jsqrResult && !isDecodingInProgress) {
+                        // QR найден! Сохраняем координаты
+                        lastQRCorners = {
+                            tl: jsqrResult.tl,
+                            tr: jsqrResult.tr,
+                            br: jsqrResult.br,
+                            bl: jsqrResult.bl
+                        };
+                        lastQRCenterVirtual = {
+                            x: (jsqrResult.tl.x + jsqrResult.br.x) / 2,
+                            y: (jsqrResult.tl.y + jsqrResult.br.y) / 2
+                        };
+                        lastDetectionTime = Date.now();
+
+                        // Рисуем рамку
+                        drawDetectionFrame(lastQRCorners, virtW, virtH, clampedX, clampedY);
+
+                        // === АВТОНАВЕДЕНИЕ: центрируем QR в кадре ===
+                        const codeCenterXVirtual = lastQRCenterVirtual.x / virtW;
+                        const codeCenterYVirtual = lastQRCenterVirtual.y / virtH;
+                        const codeCenterXVideo = (clampedX + codeCenterXVirtual * virtW) / vw;
+                        const codeCenterYVideo = (clampedY + codeCenterYVirtual * virtH) / vh;
+
+                        targetCenterX = codeCenterXVideo;
+                        targetCenterY = codeCenterYVideo;
+
+                        // === АВТОЗУМ: подбираем размер ===
+                        const codeWidth = Math.abs(jsqrResult.tr.x - jsqrResult.tl.x);
+                        const codeHeight = Math.abs(jsqrResult.bl.y - jsqrResult.tl.y);
+                        const codeSize = Math.max(codeWidth, codeHeight);
+                        const targetSizeRatio = 0.45; // Код должен занимать ~45% кадра
+                        const videoMinSide = Math.min(vw, vh);
+                        const targetCodeSize = videoMinSide * targetSizeRatio;
+                        let requiredZoom = codeSize > 0 ? targetCodeSize / codeSize : 1.0;
+                        requiredZoom = Math.max(1.0, Math.min(3.0, requiredZoom));
+
+                        targetVirtualZoom = requiredZoom;
+                        startAnimation();
+
+                        if (useHardwareZoom && zoomCapabilities) {
+                            applyHardwareZoom(requiredZoom);
+                        }
+
+                        status.textContent = '🎯 QR обнаружен, наведение...';
+                        status.classList.add('visible', 'zooming');
+                        status.classList.remove('searching', 'found');
+
+                        // Если QR достаточно большой и в центре — начинаем декодирование
+                        const isCentered = Math.abs(codeCenterXVideo - 0.5) < 0.1 && Math.abs(codeCenterYVideo - 0.5) < 0.1;
+                        const isZoomedEnough = Math.abs(virtualZoom - requiredZoom) < 0.2;
                         
-                        // Показываем статус
-                        const status = document.getElementById('detection-status');
-                        status.textContent = '✅ QR-код найден!';
-                        status.classList.add('visible', 'found');
-                        status.classList.remove('searching');
-                        
-                        resetVirtualCamera();
-                        onScanSuccess(hit.text, hit);
-                        return;
+                        if (isCentered && isZoomedEnough) {
+                            isDecodingInProgress = true;
+                            status.textContent = '🔎 Декодирование...';
+                            
+                            // Запускаем декодирование (асинхронно, не блокируя анимацию)
+                            tryDecodeAsync(virtualFrame, clampedX, clampedY, virtW, virtH).then(success => {
+                                isDecodingInProgress = false;
+                                if (!success) {
+                                    // Не удалось декодировать — продолжаем поиск
+                                    status.textContent = '🎯 QR обнаружен, наведение...';
+                                    status.classList.add('visible', 'zooming');
+                                    status.classList.remove('found');
+                                }
+                            });
+                        }
+                    } else if (!jsqrResult && !isDecodingInProgress) {
+                        // QR пропал
+                        const timeSinceLastDetection = Date.now() - lastDetectionTime;
+
+                        if (timeSinceLastDetection > 500 && lastQRCorners) {
+                            lastQRCorners = null;
+                            lastQRCenterVirtual = null;
+                            const overlay = document.getElementById('reader-overlay');
+                            const ctx = overlay.getContext('2d');
+                            ctx.clearRect(0, 0, overlay.width, overlay.height);
+                        }
+
+                        if (timeSinceLastDetection > 2000) {
+                            targetCenterX = 0.5;
+                            targetCenterY = 0.5;
+                            targetVirtualZoom = 1.0;
+                            startAnimation();
+
+                            status.textContent = '🔍 Поиск QR-кода...';
+                            status.classList.add('visible', 'searching');
+                            status.classList.remove('found', 'zooming');
+                        }
+                    } else if (lastQRCorners && !isDecodingInProgress) {
+                        // QR всё ещё виден, перерисовываем рамку (с учётом нового зума)
+                        drawDetectionFrame(lastQRCorners, virtW, virtH, clampedX, clampedY);
                     }
 
                     frameCounter++;
 
-                    // === Burst + preprocessing ===
-                    if (burstBuffer.length > 0) {
+                    // === Burst + preprocessing (параллельно, для повреждённых кодов) ===
+                    if (!isDecodingInProgress && burstBuffer.length > 0) {
                         const idx = burstIndex % burstBuffer.length;
                         const prepType = Math.floor(burstIndex / burstBuffer.length) % 3;
                         burstIndex++;
@@ -1090,14 +1325,18 @@
                                 processed = applyContrast(downscaleImageData(buffered, 0.7), 1.8);
                             }
 
-                            hit = await tryDecode(processed);
+                            // Пытаемся декодировать обработанный кадр
+                            const hit = await tryDecode(processed);
                             if (hit && hit.text) {
-                                drawDetectionFrame(hit, vw, vh);
-                                const status = document.getElementById('detection-status');
-                                status.textContent = '✅ QR-код найден!';
+                                // Успех! Показываем рамку 0.8 сек перед модалкой
+                                if (lastQRCorners) {
+                                    drawDetectionFrame(lastQRCorners, virtW, virtH, clampedX, clampedY);
+                                }
+                                status.textContent = '✅ QR-код распознан!';
                                 status.classList.add('visible', 'found');
-                                status.classList.remove('searching');
+                                status.classList.remove('searching', 'zooming');
                                 
+                                await new Promise(r => setTimeout(r, 800));
                                 resetVirtualCamera();
                                 onScanSuccess(hit.text, hit);
                                 return;
@@ -1105,19 +1344,21 @@
                         } catch (e) {}
                     }
 
-                    // === Тайлы (каждый 5-й кадр) ===
-                    if (frameCounter % 5 === 0) {
+                    // === Тайлы (каждый 5-й кадр, для очень мелких кодов) ===
+                    if (!isDecodingInProgress && frameCounter % 5 === 0) {
                         try {
                             const tiles = extractOverlappingTiles(virtualFrame, 3, 0.55, 1.3);
                             for (const tile of tiles) {
-                                hit = await tryDecode(tile);
+                                const hit = await tryDecode(tile);
                                 if (hit && hit.text) {
-                                    drawDetectionFrame(hit, vw, vh);
-                                    const status = document.getElementById('detection-status');
-                                    status.textContent = '✅ QR-код найден!';
+                                    if (lastQRCorners) {
+                                        drawDetectionFrame(lastQRCorners, virtW, virtH, clampedX, clampedY);
+                                    }
+                                    status.textContent = '✅ QR-код распознан!';
                                     status.classList.add('visible', 'found');
-                                    status.classList.remove('searching');
+                                    status.classList.remove('searching', 'zooming');
                                     
+                                    await new Promise(r => setTimeout(r, 800));
                                     resetVirtualCamera();
                                     onScanSuccess(hit.text, hit);
                                     return;
@@ -1136,6 +1377,76 @@
 
             if (scanningActive) {
                 scanningFrameId = requestAnimationFrame(scanLoop);
+            }
+        }
+
+        // Асинхронное декодирование через zxing-wasm (с burst + preprocessing)
+        async function tryDecodeAsync(imageData, clampedX, clampedY, virtW, virtH) {
+            try {
+                // Сначала пробуем как есть
+                let hit = await tryDecode(imageData);
+                if (hit && hit.text) {
+                    const status = document.getElementById('detection-status');
+                    status.textContent = '✅ QR-код распознан!';
+                    status.classList.add('visible', 'found');
+                    status.classList.remove('searching', 'zooming');
+                    
+                    await new Promise(r => setTimeout(r, 800));
+                    resetVirtualCamera();
+                    onScanSuccess(hit.text, hit);
+                    return true;
+                }
+
+                // Если не получилось — пробуем burst + preprocessing
+                const asyncBurstBuffer = [];
+                for (let i = 0; i < 2; i++) {
+                    await new Promise(r => setTimeout(r, 100));
+                    
+                    const videoEl = document.getElementById('reader-video');
+                    if (videoEl.readyState !== videoEl.HAVE_ENOUGH_DATA) continue;
+                    
+                    const vw = videoNaturalWidth;
+                    const vh = videoNaturalHeight;
+                    captureCtx.drawImage(videoEl, 0, 0, vw, vh);
+                    
+                    const curVirtW = Math.max(100, Math.round(vw / virtualZoom));
+                    const curVirtH = Math.max(100, Math.round(vh / virtualZoom));
+                    const curVirtX = virtualCenterX * vw - curVirtW / 2;
+                    const curVirtY = virtualCenterY * vh - curVirtH / 2;
+                    const curClampedX = Math.max(0, Math.min(vw - curVirtW, curVirtX));
+                    const curClampedY = Math.max(0, Math.min(vh - curVirtH, curVirtY));
+                    
+                    virtualCanvas.width = curVirtW;
+                    virtualCanvas.height = curVirtH;
+                    virtualCtx.drawImage(
+                        captureCanvas,
+                        curClampedX, curClampedY, curVirtW, curVirtH,
+                        0, 0, curVirtW, curVirtH
+                    );
+                    
+                    const frame = virtualCtx.getImageData(0, 0, curVirtW, curVirtH);
+                    asyncBurstBuffer.push(frame);
+                    
+                    // Применяем preprocessing
+                    const processed = applyCLAHE(downscaleImageData(frame, 0.6), 6, 2.0);
+                    hit = await tryDecode(processed);
+                    if (hit && hit.text) {
+                        const status = document.getElementById('detection-status');
+                        status.textContent = '✅ QR-код распознан!';
+                        status.classList.add('visible', 'found');
+                        status.classList.remove('searching', 'zooming');
+                        
+                        await new Promise(r => setTimeout(r, 800));
+                        resetVirtualCamera();
+                        onScanSuccess(hit.text, hit);
+                        return true;
+                    }
+                }
+
+                return false;
+            } catch (e) {
+                console.warn('tryDecodeAsync error:', e);
+                return false;
             }
         }
 
@@ -1195,6 +1506,7 @@
 
             isStopping = true;
             scanningActive = false;
+            isDecodingInProgress = false;
 
             if (scanningFrameId !== null) {
                 cancelAnimationFrame(scanningFrameId);
@@ -1232,6 +1544,8 @@
 
             captureCanvas = null;
             captureCtx = null;
+            virtualCanvas = null;
+            virtualCtx = null;
             burstBuffer = [];
             burstIndex = 0;
             frameCounter = 0;
@@ -1253,7 +1567,7 @@
         }
 
         // ============================================================
-        //  ПРЕДОБРАБОТКА
+        //  ПРЕДОБРАБОТКА (из оригинального кода)
         // ============================================================
         function applyCLAHE(imageData, tiles = 8, clipLimit = 2.0) {
             const { width, height, data } = imageData;
