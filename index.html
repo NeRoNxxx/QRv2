@@ -67,9 +67,6 @@ body {
     letter-spacing: .3px; color: #c8c8e0; opacity: 0; transition: opacity .25s;
 }
 .hud-chip.on { opacity: 1; }
-.hud-chip.agg { background: rgba(255,120,0,.85); color: #fff; }
-.hud-chip.roi { background: rgba(240,192,64,.85); color: #1a1a2e; }
-.hud-chip.dark { background: rgba(80,120,255,.8); color: #fff; }
 
 .scan-status {
     position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
@@ -99,8 +96,6 @@ body {
 .btn-start:active { transform: scale(.97); }
 .btn-start:disabled { opacity: .5; pointer-events: none; }
 .btn-start.is-scanning { background: linear-gradient(135deg,#dc3545,#ff5c6c); box-shadow: 0 4px 16px rgba(220,53,69,.35); }
-.btn-file { background: #2a2a45; color: #c8c8e0; }
-.btn-file:active { transform: scale(.97); }
 .btn-icon { background: #2a2a45; flex: 0 0 auto !important; min-width: 50px !important; padding: 12px !important; }
 .btn-torch { color: #f0c040; }
 .btn-torch.active { background: #f0c040; color: #1a1a2e; box-shadow: 0 4px 16px rgba(240,192,64,.4); }
@@ -194,7 +189,6 @@ body {
 .empty-history { text-align: center; color: #5a5a7a; padding: 30px 20px; font-size: .9rem; }
 
 #app-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #2a2a45; color: #e8e8f0; padding: 12px 22px; border-radius: 12px; font-size: .85rem; opacity: 0; transition: opacity .3s; z-index: 1000; pointer-events: none; max-width: 90%; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
-#file-input { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -233,7 +227,6 @@ body {
 
         <div class="scanner-controls">
             <button id="btn-start" class="btn-start">▶ Старт</button>
-            <button id="btn-file" class="btn-file">📁 Файл</button>
             <button id="btn-agg" class="btn-icon btn-agg" title="Принудительный усиленный режим">⚡</button>
             <button id="btn-torch" class="btn-icon btn-torch" disabled title="Фонарик">🔦</button>
         </div>
@@ -241,7 +234,6 @@ body {
         <label class="opt-row"><input type="checkbox" id="opt-auto-torch" checked> Авто-фонарик при плохом свете</label>
         <label class="opt-row"><input type="checkbox" id="opt-auto-agg" checked> Авто-усиление, если код долго не читается</label>
 
-        <input type="file" id="file-input" accept="image/*" capture="environment">
         <div id="scan-error" class="error-box" style="display:none;"></div>
     </div>
 
@@ -347,7 +339,7 @@ let frameCounter = 0;
 let noResultFrames = 0;
 let methodCursor = 0;
 let heavyCursor = 0;
-let tileCursor = 0;  // ← ИСПРАВЛЕНО: перенесено сюда
+let tileCursor = 0;
 let lastAvgLight = -1;
 
 let lastScanText = '';
@@ -374,14 +366,16 @@ let integralA = null, integralB = null, integralDim = 0;
 let morphTmp = null, morphDim = 0;
 let claheCdfs = null;
 
+// [УЛУЧШЕНИЕ 3] Кэш grayscale для measureLight
+let lastTinyGray = null;
+
 /* ============================================================
    ИНИЦИАЛИЗАЦИЯ
    ============================================================ */
 document.addEventListener('DOMContentLoaded', () => {
     if (typeof ZXingWASM === 'undefined') {
         showScanError('Библиотека zxing-wasm не загружена',
-            'Проверьте интернет-соединение. Ошибка 401 означает, что прокси/антивирус блокирует cdn.jsdelivr.net.',
-            { hint: 'Скачайте zxing-wasm локально и поменяйте путь в <script src>.' });
+            'Проверьте интернет-соединение. Ошибка 401 означает, что прокси/антивирус блокирует cdn.jsdelivr.net.');
         return;
     }
     initTabs();
@@ -459,17 +453,21 @@ function grayToImageData(g, w, h) {
     }
     return new ImageData(out, w, h);
 }
-function ensureCanvas(ref, w, h) {
-    if (ref.canvas.width !== w || ref.canvas.height !== h) {
-        ref.canvas.width = w; ref.canvas.height = h;
+
+// [БАГ #3 ИСПРАВЛЕН] ensureCanvas принимает canvas напрямую
+function ensureCanvas(canvas, w, h) {
+    if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
     }
 }
+
 function scaleGrayObj(g, w, h, factor) {
     const dw = Math.max(8, Math.round(w * factor));
     const dh = Math.max(8, Math.round(h * factor));
-    ensureCanvas({ canvas: scaleSrcCanvas }, w, h);
+    ensureCanvas(scaleSrcCanvas, w, h);
     scaleSrcCtx.putImageData(grayToImageData(g, w, h), 0, 0);
-    ensureCanvas({ canvas: scaleDstCanvas }, dw, dh);
+    ensureCanvas(scaleDstCanvas, dw, dh);
     scaleDstCtx.imageSmoothingEnabled = true;
     scaleDstCtx.imageSmoothingQuality = 'high';
     scaleDstCtx.clearRect(0, 0, dw, dh);
@@ -477,16 +475,19 @@ function scaleGrayObj(g, w, h, factor) {
     const id = scaleDstCtx.getImageData(0, 0, dw, dh);
     return { gray: toGray(id), width: dw, height: dh, scale: factor };
 }
+
+// [БАГ #2 ИСПРАВЛЕН] grabRegion возвращает null при малых размерах
 function grabRegion(sx, sy, sw, sh, targetSide) {
     sx = Math.max(0, Math.min(videoW - 8, Math.round(sx)));
     sy = Math.max(0, Math.min(videoH - 8, Math.round(sy)));
     sw = Math.max(8, Math.min(videoW - sx, Math.round(sw)));
     sh = Math.max(8, Math.min(videoH - sy, Math.round(sh)));
+    if (sw < 60 || sh < 60) return null;
     let outScale = targetSide / Math.max(sw, sh);
     outScale = Math.max(0.35, Math.min(2.6, outScale));
     const dw = Math.max(8, Math.round(sw * outScale));
     const dh = Math.max(8, Math.round(sh * outScale));
-    ensureCanvas({ canvas: regionCanvas }, dw, dh);
+    ensureCanvas(regionCanvas, dw, dh);
     regionCtx.imageSmoothingEnabled = true;
     regionCtx.imageSmoothingQuality = 'high';
     regionCtx.clearRect(0, 0, dw, dh);
@@ -788,6 +789,8 @@ function detectROI() {
     const tw = tinyCanvas.width, th = tinyCanvas.height;
     const id = tinyCtx.getImageData(0, 0, tw, th);
     const g = toGray(id);
+    // [УЛУЧШЕНИЕ 3] Кэшируем grayscale для measureLight
+    lastTinyGray = g;
     const B = 12;
     const bx = Math.floor(tw / B), by = Math.floor(th / B);
     if (bx < 3 || by < 3) return null;
@@ -921,12 +924,14 @@ function updateHud() {
 /* ============================================================
    АНАЛИЗ ОСВЕЩЕНИЯ + АВТО-ФОНАРИК
    ============================================================ */
+// [УЛУЧШЕНИЕ 3] Используем кэш lastTinyGray
 function measureLight() {
-    const tw = tinyCanvas.width, th = tinyCanvas.height;
-    const id = tinyCtx.getImageData(0, 0, tw, th);
-    const d = id.data;
+    if (!lastTinyGray) return -1;
     let sum = 0, n = 0;
-    for (let i = 0; i < d.length; i += 16) { sum += (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; n++; }
+    for (let i = 0; i < lastTinyGray.length; i += 16) {
+        sum += lastTinyGray[i];
+        n++;
+    }
     return n ? sum / n : -1;
 }
 async function maybeAutoTorch(avg) {
@@ -949,8 +954,6 @@ function initScanner() {
     document.getElementById('btn-start').addEventListener('click', () => {
         if (scanningActive || isStopping) stopScanning(); else startScanning();
     });
-    document.getElementById('btn-file').addEventListener('click', () => document.getElementById('file-input').click());
-    document.getElementById('file-input').addEventListener('change', onFileSelected);
     document.getElementById('btn-torch').addEventListener('click', async () => {
         torchManual = true; autoTorchActive = false;
         await setTorch(!torchOn, false);
@@ -1003,7 +1006,7 @@ async function startScanning() {
 
     burst = []; frameCounter = 0; noResultFrames = 0;
     methodCursor = 0; heavyCursor = 0; tileCursor = 0; roiCache = null; successShape = null;
-    scanPaused = false; lastFrameTs = 0; lastAvgLight = -1;
+    scanPaused = false; lastFrameTs = 0; lastAvgLight = -1; lastTinyGray = null;
     aggressive = forceAggressive;
     torchManual = false; autoTorchActive = false;
     clearOverlay(); updateHud();
@@ -1093,13 +1096,16 @@ async function stopScanning() {
     regionCanvas = regionCtx = null;
     scaleSrcCanvas = scaleSrcCtx = null;
     scaleDstCanvas = scaleDstCtx = null;
-    burst = []; roiCache = null; successShape = null;
-    frameCounter = 0; noResultFrames = 0; lastAvgLight = -1;
+    burst = []; roiCache = null;
+    // [БАГ #1 ИСПРАВЛЕН] successShape сохраняем для показа рамки
+    frameCounter = 0; noResultFrames = 0; lastAvgLight = -1; lastTinyGray = null;
     aggressive = forceAggressive;
     lastScanText = ''; lastScanTime = 0;
     torchSupported = false; torchOn = false;
 
-    clearOverlay(); hideStatus(); updateHud();
+    // [БАГ #1 ИСПРАВЛЕН] Не стираем overlay, если есть successShape
+    if (!successShape) clearOverlay();
+    hideStatus(); updateHud();
     resetStartButton();
     const bt = document.getElementById('btn-torch');
     bt.disabled = true; bt.classList.remove('active'); bt.title = 'Фонарик';
@@ -1162,20 +1168,25 @@ async function scanLoop() {
             roiCache = null;
         }
 
+        // [БАГ #2 ИСПРАВЛЕН] Обработка null от grabRegion
         if (roiCache && budgetLeft()) {
             const reg = grabRegion(roiCache.sx, roiCache.sy, roiCache.sw, roiCache.sh, CFG.ROI_TARGET_SIDE);
-            roiCache.tries++;
+            if (reg) {
+                roiCache.tries++;
 
-            hit = await decodeGray(reg.gray, reg.width, reg.height, reg.mapper, 'область кода');
-            if (hit) { await onSuccess(hit); return; }
-
-            const m = HEAVY_METHODS[heavyCursor % HEAVY_METHODS.length];
-            heavyCursor++;
-            if (budgetLeft()) {
-                setStatus('🎯 Обработка области: ' + m.n, 'work');
-                const pg = m.f(reg.gray, reg.width, reg.height);
-                hit = await decodeGray(pg, reg.width, reg.height, reg.mapper, m.n);
+                hit = await decodeGray(reg.gray, reg.width, reg.height, reg.mapper, 'область кода');
                 if (hit) { await onSuccess(hit); return; }
+
+                const m = HEAVY_METHODS[heavyCursor % HEAVY_METHODS.length];
+                heavyCursor++;
+                if (budgetLeft()) {
+                    setStatus('🎯 Обработка области: ' + m.n, 'work');
+                    const pg = m.f(reg.gray, reg.width, reg.height);
+                    hit = await decodeGray(pg, reg.width, reg.height, reg.mapper, m.n);
+                    if (hit) { await onSuccess(hit); return; }
+                }
+            } else {
+                roiCache = null;
             }
         }
 
@@ -1189,14 +1200,13 @@ async function scanLoop() {
             if (hit) { await onSuccess(hit); return; }
         }
 
-        if (budgetLeft()) {
-            const small = burstScale < 1
-                ? scaleGrayObj(toGray(fullId), videoW, videoH, burstScale)
-                : { gray: toGray(fullId), width: videoW, height: videoH, scale: 1 };
-            small.scale = burstScale;
-            burst.push(small);
-            if (burst.length > CFG.BURST_SIZE) burst.shift();
-        }
+        // [УЛУЧШЕНИЕ 6] Всегда добавляем в burst, без проверки бюджета
+        const small = burstScale < 1
+            ? scaleGrayObj(toGray(fullId), videoW, videoH, burstScale)
+            : { gray: toGray(fullId), width: videoW, height: videoH, scale: 1 };
+        small.scale = burstScale;
+        burst.push(small);
+        if (burst.length > CFG.BURST_SIZE) burst.shift();
 
         const msEvery = aggressive ? 2 : CFG.MULTISCALE_EVERY;
         if (frameCounter % msEvery === 0 && budgetLeft()) {
@@ -1204,12 +1214,14 @@ async function scanLoop() {
                 ? { sx: roiCache.sx, sy: roiCache.sy, sw: roiCache.sw, sh: roiCache.sh }
                 : { sx: videoW * 0.25, sy: videoH * 0.25, sw: videoW * 0.5, sh: videoH * 0.5 };
             const reg = grabRegion(base.sx, base.sy, base.sw, base.sh, aggressive ? 900 : 760);
-            hit = await decodeGray(reg.gray, reg.width, reg.height, reg.mapper, 'multi-scale');
-            if (hit) { await onSuccess(hit); return; }
-            if (aggressive && budgetLeft()) {
-                const pg = sharpenGray(reg.gray, reg.width, reg.height);
-                hit = await decodeGray(pg, reg.width, reg.height, reg.mapper, 'multi-scale+резкость');
+            if (reg) {
+                hit = await decodeGray(reg.gray, reg.width, reg.height, reg.mapper, 'multi-scale');
                 if (hit) { await onSuccess(hit); return; }
+                if (aggressive && budgetLeft()) {
+                    const pg = sharpenGray(reg.gray, reg.width, reg.height);
+                    hit = await decodeGray(pg, reg.width, reg.height, reg.mapper, 'multi-scale+резкость');
+                    if (hit) { await onSuccess(hit); return; }
+                }
             }
         }
 
@@ -1226,6 +1238,7 @@ async function scanLoop() {
                 const sx = videoW * (gx * step), sy = videoH * (gy * step);
                 const sw = videoW * span, sh = videoH * span;
                 const reg = grabRegion(sx, sy, sw, sh, 720);
+                if (!reg) continue;  // [БАГ #2 ИСПРАВЛЕН]
                 hit = await decodeGray(reg.gray, reg.width, reg.height, reg.mapper, 'тайл');
                 if (hit) { tileCursor = (idx + 1) % total; await onSuccess(hit); return; }
                 if (aggressive && budgetLeft()) {
@@ -1274,12 +1287,11 @@ async function onSuccess(hit) {
     scanPaused = true;
     if (scanningFrameId !== null) { cancelAnimationFrame(scanningFrameId); scanningFrameId = null; }
 
+    // [УЛУЧШЕНИЕ 5] Упрощённая обработка position
     let pts = [];
-    const rp = hit.result.position || hit.result.points || null;
+    const rp = hit.result.position;
     if (rp && rp.topLeft && rp.bottomRight) {
-        pts = [rp.topLeft, rp.topRight, rp.bottomRight, rp.bottomLeft].filter(Boolean).map(hit.mapper);
-    } else if (Array.isArray(hit.result.points) && hit.result.points.length >= 3) {
-        pts = hit.result.points.filter(p => p && typeof p.x === 'number').map(hit.mapper);
+        pts = [rp.topLeft, rp.topRight, rp.bottomRight, rp.bottomLeft].map(hit.mapper);
     }
     if (pts.length >= 3) {
         successShape = { points: pts, ts: now };
@@ -1336,49 +1348,6 @@ async function setTorch(on, silent) {
         b.classList.remove('active');
         torchOn = false;
     }
-}
-
-/* ============================================================
-   СКАН ФАЙЛА
-   ============================================================ */
-async function onFileSelected(ev) {
-    const file = ev.target.files && ev.target.files[0];
-    if (!file) return;
-    if (scanningActive) await stopScanning();
-    document.getElementById('scan-error').style.display = 'none';
-    try {
-        const res = await ZXingWASM.readBarcodesFromImageFile(file, DECODE_OPTS);
-        if (res && res.length && res[0].text) {
-            handleScanResult(res[0].text, res[0], 'файл');
-        } else {
-            const ok = await decodeFileAggressive(file);
-            if (!ok) throw new Error('Код не найден');
-        }
-    } catch (err) {
-        showScanError('Не удалось распознать файл',
-            'Попробуйте другое фото: ближе, резче, без бликов. Для повреждённых DataMatrix помогает хорошее освещение.');
-    }
-    ev.target.value = '';
-}
-async function decodeFileAggressive(file) {
-    try {
-        const bmp = await createImageBitmap(file);
-        const maxSide = 1400;
-        const sc = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
-        const w = Math.max(16, Math.round(bmp.width * sc)), h = Math.max(16, Math.round(bmp.height * sc));
-        const c = document.createElement('canvas'); c.width = w; c.height = h;
-        const cx = c.getContext('2d', { willReadFrequently: true });
-        cx.drawImage(bmp, 0, 0, w, h);
-        if (bmp.close) bmp.close();
-        const g = toGray(cx.getImageData(0, 0, w, h));
-        for (let i = 0; i < HEAVY_METHODS.length; i++) {
-            const m = HEAVY_METHODS[i];
-            const pg = m.f(g, w, h);
-            const hit = await decodeGray(pg, w, h, p => p, m.n);
-            if (hit) { handleScanResult(hit.result.text, hit.result, 'файл: ' + m.n); return true; }
-        }
-    } catch (e) { }
-    return false;
 }
 
 /* ============================================================
