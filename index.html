@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>QR-Инструменты Pro (Автозум)</title>
+    <title>QR-Инструменты Pro (Автонаведение)</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
@@ -95,9 +95,18 @@
             width: 100%;
             height: 100%;
             display: block;
-            /* Убираем CSS-транзиции для transform, так как анимацией управляет JS для плавности */
-            transition: none; 
             transform-origin: center center;
+            will-change: transform;
+        }
+
+        #reader-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
         }
 
         .scanner-controls { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
@@ -517,6 +526,28 @@
         }
         .zoom-indicator.visible { opacity: 1; }
 
+        /* Статус обнаружения */
+        .detection-status {
+            position: absolute;
+            bottom: 12px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            color: #fff;
+            padding: 6px 14px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            z-index: 10;
+            backdrop-filter: blur(4px);
+            opacity: 0;
+            transition: opacity 0.3s;
+            white-space: nowrap;
+        }
+        .detection-status.visible { opacity: 1; }
+        .detection-status.found { background: rgba(40, 167, 69, 0.85); }
+        .detection-status.searching { background: rgba(108, 99, 255, 0.85); }
+
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 animation-duration: 0.01ms !important;
@@ -530,7 +561,7 @@
     <div class="app">
         <header class="app-header">
             <h1>📷 QR-Инструменты Pro</h1>
-            <p>Сканер с автозумом · Генератор · История</p>
+            <p>Автонаведение · Сканер · Генератор</p>
         </header>
 
         <div class="tabs">
@@ -542,7 +573,9 @@
         <div id="scanner" class="tab-content active">
             <div id="reader">
                 <div class="zoom-indicator" id="zoom-indicator">Зум: 1.0×</div>
+                <div class="detection-status" id="detection-status">Поиск QR-кода...</div>
                 <video id="reader-video" muted playsinline autoplay></video>
+                <canvas id="reader-overlay"></canvas>
             </div>
             <div class="scanner-controls">
                 <button id="btn-start" class="btn-start">▶ Старт сканирования</button>
@@ -626,16 +659,25 @@
         let lastGeneratedCanvas = null;
         let lastGeneratedText = null;
 
-        // === НОВОЕ: Состояние для Автозума и Автонаведения ===
-        let targetZoom = 1.0;
-        let currentZoom = 1.0;
-        let useHardwareZoom = true;
+        // === АВТОНАВЕДЕНИЕ И АВТОЗУМ ===
+        let barcodeDetector = null;
+        let detectorAvailable = false;
+        
+        // Виртуальная камера (что мы "видим" с учётом зума)
+        let virtualZoom = 1.0;       // Текущий виртуальный зум
+        let targetVirtualZoom = 1.0; // Целевой виртуальный зум
+        let virtualCenterX = 0.5;    // Центр виртуальной камеры (0..1 от ширины видео)
+        let virtualCenterY = 0.5;    // Центр виртуальной камеры (0..1 от высоты видео)
+        let targetCenterX = 0.5;
+        let targetCenterY = 0.5;
+        
+        let lastDetectedBarcode = null; // Последний обнаруженный QR (для рамки)
+        let lastDetectionTime = 0;
+        let isAnimating = false;
+        let animationFrameId = null;
+        
         let zoomCapabilities = null;
-        let isAnimatingZoom = false;
-        let lastDetectedPoints = null;
-        let noResultCount = 0;
-        let lastZoomChangeFrame = 0;
-        let zoomAnimationId = null;
+        let useHardwareZoom = true;
 
         // ============================================================
         //  ИНИЦИАЛИЗАЦИЯ
@@ -646,6 +688,23 @@
                 return;
             }
             console.log('✓ zxing-wasm загружен');
+
+            // Инициализация BarcodeDetector (встроенный в браузер)
+            if ('BarcodeDetector' in window) {
+                try {
+                    barcodeDetector = new BarcodeDetector({
+                        formats: ['qr_code', 'data_matrix', 'aztec', 'pdf417']
+                    });
+                    detectorAvailable = true;
+                    console.log('✓ BarcodeDetector доступен');
+                } catch (e) {
+                    console.warn('BarcodeDetector инициализация не удалась:', e);
+                    detectorAvailable = false;
+                }
+            } else {
+                console.warn('BarcodeDetector не поддерживается в этом браузере');
+                detectorAvailable = false;
+            }
 
             initTabs();
             initScanner();
@@ -716,91 +775,273 @@
         }
 
         // ============================================================
-        //  АВТОЗУМ И АВТОНАВЕДЕНИЕ (НОВОЕ)
+        //  АВТОНАВЕДЕНИЕ И АВТОЗУМ (НОВАЯ ЛОГИКА)
         // ============================================================
-        async function applyHybridZoom(zoomLevel, points = null) {
+        
+        /**
+         * Обнаружение QR-кода на кадре с помощью BarcodeDetector
+         * Возвращает объект {boundingBox, cornerPoints, format} или null
+         */
+        async function detectBarcode(canvas) {
+            if (!detectorAvailable || !barcodeDetector) return null;
+            try {
+                const barcodes = await barcodeDetector.detect(canvas);
+                if (barcodes && barcodes.length > 0) {
+                    return barcodes[0];
+                }
+                return null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        /**
+         * Рассчитать целевой зум и центр на основе обнаруженного кода
+         * Код должен занимать ~35% экрана для оптимального считывания
+         */
+        function calculateTargetZoomAndCenter(detected, videoWidth, videoHeight) {
+            if (!detected || !detected.boundingBox) {
+                return { zoom: 1.0, cx: 0.5, cy: 0.5 };
+            }
+
+            const bb = detected.boundingBox;
+            
+            // Размер кода в пикселях видео
+            const codeWidth = bb.width;
+            const codeHeight = bb.height;
+            const codeSize = Math.max(codeWidth, codeHeight);
+            
+            // Центр кода в координатах видео (0..1)
+            const codeCenterX = (bb.x + bb.width / 2) / videoWidth;
+            const codeCenterY = (bb.y + bb.height / 2) / videoHeight;
+            
+            // Целевой размер кода на экране: ~35% от меньшей стороны видео
+            const targetSizeRatio = 0.35;
+            const videoMinSide = Math.min(videoWidth, videoHeight);
+            const targetCodeSize = videoMinSide * targetSizeRatio;
+            
+            // Вычисляем необходимый зум
+            let requiredZoom = codeSize > 0 ? targetCodeSize / codeSize : 1.0;
+            
+            // Ограничения
+            const minZoom = 1.0;
+            const maxZoom = zoomCapabilities ? Math.min(zoomCapabilities.max, 5.0) : 4.0;
+            requiredZoom = Math.max(minZoom, Math.min(maxZoom, requiredZoom));
+            
+            // Если код уже хорошего размера, не зумим
+            if (Math.abs(requiredZoom - 1.0) < 0.15) {
+                requiredZoom = 1.0;
+            }
+            
+            return {
+                zoom: requiredZoom,
+                cx: codeCenterX,
+                cy: codeCenterY
+            };
+        }
+
+        /**
+         * Нарисовать рамку вокруг обнаруженного кода на overlay canvas
+         */
+        function drawDetectionFrame(detected, videoWidth, videoHeight) {
+            const overlay = document.getElementById('reader-overlay');
+            const ctx = overlay.getContext('2d');
+            const readerEl = document.getElementById('reader');
+            
+            // Размер overlay = размер отображаемого reader
+            const displayWidth = readerEl.clientWidth;
+            const displayHeight = readerEl.clientHeight;
+            
+            overlay.width = displayWidth;
+            overlay.height = displayHeight;
+            
+            ctx.clearRect(0, 0, displayWidth, displayHeight);
+            
+            if (!detected || !detected.boundingBox) {
+                return;
+            }
+            
+            const bb = detected.boundingBox;
+            const videoEl = document.getElementById('reader-video');
+            
+            // Видео отображается с object-fit: cover, нужно пересчитать координаты
+            const videoAspect = videoWidth / videoHeight;
+            const displayAspect = displayWidth / displayHeight;
+            
+            let scaleX, scaleY, offsetX, offsetY;
+            if (videoAspect > displayAspect) {
+                // Видео шире - обрезается по бокам
+                scaleY = displayHeight / videoHeight;
+                scaleX = scaleY;
+                offsetX = (displayWidth - videoWidth * scaleX) / 2;
+                offsetY = 0;
+            } else {
+                // Видео выше - обрезается сверху/снизу
+                scaleX = displayWidth / videoWidth;
+                scaleY = scaleX;
+                offsetX = 0;
+                offsetY = (displayHeight - videoHeight * scaleY) / 2;
+            }
+            
+            // Применяем виртуальный зум и панорамирование
+            // Координаты кода в "виртуальном" кадре (с учётом зума)
+            const relX = (bb.x - (virtualCenterX - 0.5 / virtualZoom) * videoWidth) * virtualZoom;
+            const relY = (bb.y - (virtualCenterY - 0.5 / virtualZoom) * videoHeight) * virtualZoom;
+            const relW = bb.width * virtualZoom;
+            const relH = bb.height * virtualZoom;
+            
+            // Переводим в экранные координаты
+            const screenX = relX * scaleX + offsetX;
+            const screenY = relY * scaleY + offsetY;
+            const screenW = relW * scaleX;
+            const screenH = relH * scaleY;
+            
+            // Рисуем рамку
+            ctx.strokeStyle = '#00ff88';
+            ctx.lineWidth = 3;
+            ctx.shadowColor = '#00ff88';
+            ctx.shadowBlur = 12;
+            ctx.strokeRect(screenX, screenY, screenW, screenH);
+            
+            // Уголки (более толстые)
+            const cornerLen = Math.min(screenW, screenH) * 0.2;
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = '#00ffaa';
+            ctx.shadowBlur = 16;
+            
+            // Верхний левый
+            ctx.beginPath();
+            ctx.moveTo(screenX, screenY + cornerLen);
+            ctx.lineTo(screenX, screenY);
+            ctx.lineTo(screenX + cornerLen, screenY);
+            ctx.stroke();
+            
+            // Верхний правый
+            ctx.beginPath();
+            ctx.moveTo(screenX + screenW - cornerLen, screenY);
+            ctx.lineTo(screenX + screenW, screenY);
+            ctx.lineTo(screenX + screenW, screenY + cornerLen);
+            ctx.stroke();
+            
+            // Нижний левый
+            ctx.beginPath();
+            ctx.moveTo(screenX, screenY + screenH - cornerLen);
+            ctx.lineTo(screenX, screenY + screenH);
+            ctx.lineTo(screenX + cornerLen, screenY + screenH);
+            ctx.stroke();
+            
+            // Нижний правый
+            ctx.beginPath();
+            ctx.moveTo(screenX + screenW - cornerLen, screenY + screenH);
+            ctx.lineTo(screenX + screenW, screenY + screenH);
+            ctx.lineTo(screenX + screenW, screenY + screenH - cornerLen);
+            ctx.stroke();
+        }
+
+        /**
+         * Обновить CSS transform видео для отображения виртуального зума
+         */
+        function applyVideoTransform() {
             const videoEl = document.getElementById('reader-video');
             const indicator = document.getElementById('zoom-indicator');
             
-            // Ограничиваем зум от 1.0 до максимума устройства (или 3.0 для цифрового)
-            const maxZoom = zoomCapabilities ? zoomCapabilities.max : 3.0;
-            const clampedZoom = Math.max(1.0, Math.min(zoomLevel, maxZoom));
-            currentZoom = clampedZoom;
-
-            // Показываем индикатор, если зум > 1.1
-            if (currentZoom > 1.1) {
-                indicator.textContent = `Зум: ${currentZoom.toFixed(1)}×`;
+            // Рассчитываем смещение для центрирования виртуальной камеры
+            // virtualCenterX/Y = 0.5 означает центр видео
+            // При зуме > 1 нужно сдвинуть видео так, чтобы виртуальный центр оказался в центре экрана
+            const translateX = (0.5 - virtualCenterX) * 100;
+            const translateY = (0.5 - virtualCenterY) * 100;
+            
+            videoEl.style.transform = `scale(${virtualZoom}) translate(${translateX}%, ${translateY}%)`;
+            
+            // Индикатор зума
+            if (virtualZoom > 1.05) {
+                indicator.textContent = `Зум: ${virtualZoom.toFixed(1)}×`;
                 indicator.classList.add('visible');
             } else {
                 indicator.classList.remove('visible');
             }
-
-            // 1. Попытка использовать аппаратный зум
-            if (useHardwareZoom && zoomCapabilities) {
-                try {
-                    const track = currentStream.getVideoTracks()[0];
-                    await track.applyConstraints({ advanced: [{ zoom: clampedZoom }] });
-                    // При аппаратном зуме CSS-трансформации не нужны (или сбрасываем их)
-                    videoEl.style.transform = 'scale(1)';
-                    return;
-                } catch (e) {
-                    console.warn("Hardware zoom failed, falling back to digital", e);
-                    useHardwareZoom = false; // Переключаемся на цифровой фолбэк
-                }
-            }
-
-            // 2. Цифровой зум с панорамированием (авто-наведение)
-            let tx = 0, ty = 0;
-            if (points && points.length === 4) {
-                // Находим центр обнаруженного кода
-                const cx = (points[0].x + points[1].x + points[2].x + points[3].x) / 4;
-                const cy = (points[0].y + points[1].y + points[2].y + points[3].y) / 4;
-                
-                // Переводим координаты кадра в координаты отображения на экране
-                const rect = videoEl.getBoundingClientRect();
-                const scaleX = rect.width / videoEl.videoWidth;
-                const scaleY = rect.height / videoEl.videoHeight;
-                const displayCx = cx * scaleX;
-                const displayCy = cy * scaleY;
-                
-                const centerX = rect.width / 2;
-                const centerY = rect.height / 2;
-                
-                // Математика для удержания точки в центре при масштабировании
-                tx = (centerX - displayCx) * (1 - 1 / clampedZoom);
-                ty = (centerY - displayCy) * (1 - 1 / clampedZoom);
-            }
-
-            videoEl.style.transformOrigin = 'center center';
-            videoEl.style.transform = `scale(${clampedZoom}) translate(${tx}px, ${ty}px)`;
         }
 
-        function animateZoom() {
-            const dt = 0.15; // Коэффициент плавности (0.1 - 0.2 оптимально)
-            if (Math.abs(currentZoom - targetZoom) > 0.01) {
-                currentZoom += (targetZoom - currentZoom) * dt;
-                applyHybridZoom(currentZoom, lastDetectedPoints);
-                isAnimatingZoom = true;
-                zoomAnimationId = requestAnimationFrame(animateZoom);
+        /**
+         * Плавная анимация зума и панорамирования
+         */
+        function animateVirtualCamera() {
+            if (!scanningActive) {
+                isAnimating = false;
+                return;
+            }
+            
+            const zoomDt = 0.12;  // Плавность зума
+            const panDt = 0.15;   // Плавность панорамирования
+            const threshold = 0.005;
+            
+            let needsUpdate = false;
+            
+            // Плавное изменение зума
+            if (Math.abs(virtualZoom - targetVirtualZoom) > threshold) {
+                virtualZoom += (targetVirtualZoom - virtualZoom) * zoomDt;
+                needsUpdate = true;
             } else {
-                currentZoom = targetZoom;
-                applyHybridZoom(currentZoom, lastDetectedPoints);
-                isAnimatingZoom = false;
-                zoomAnimationId = null;
+                virtualZoom = targetVirtualZoom;
+            }
+            
+            // Плавное панорамирование
+            if (Math.abs(virtualCenterX - targetCenterX) > threshold ||
+                Math.abs(virtualCenterY - targetCenterY) > threshold) {
+                virtualCenterX += (targetCenterX - virtualCenterX) * panDt;
+                virtualCenterY += (targetCenterY - virtualCenterY) * panDt;
+                needsUpdate = true;
+            } else {
+                virtualCenterX = targetCenterX;
+                virtualCenterY = targetCenterY;
+            }
+            
+            if (needsUpdate) {
+                applyVideoTransform();
+                // Перерисовать рамку с новыми координатами
+                if (lastDetectedBarcode) {
+                    const videoEl = document.getElementById('reader-video');
+                    drawDetectionFrame(lastDetectedBarcode, videoEl.videoWidth, videoEl.videoHeight);
+                }
+                animationFrameId = requestAnimationFrame(animateVirtualCamera);
+            } else {
+                isAnimating = false;
+                animationFrameId = null;
             }
         }
 
-        function triggerZoomUpdate() {
-            if (!isAnimatingZoom && Math.abs(currentZoom - targetZoom) > 0.01) {
-                zoomAnimationId = requestAnimationFrame(animateZoom);
+        function startAnimation() {
+            if (!isAnimating) {
+                isAnimating = true;
+                animationFrameId = requestAnimationFrame(animateVirtualCamera);
             }
         }
 
-        function resetZoomState() {
-            targetZoom = 1.0;
-            lastDetectedPoints = null;
-            noResultCount = 0;
-            triggerZoomUpdate();
+        function resetVirtualCamera() {
+            targetVirtualZoom = 1.0;
+            targetCenterX = 0.5;
+            targetCenterY = 0.5;
+            lastDetectedBarcode = null;
+            startAnimation();
+            
+            // Скрыть статус
+            const status = document.getElementById('detection-status');
+            status.classList.remove('visible', 'found', 'searching');
+        }
+
+        /**
+         * Обновить аппаратный зум (если доступен)
+         */
+        async function applyHardwareZoom(zoom) {
+            if (!useHardwareZoom || !zoomCapabilities || !currentStream) return;
+            try {
+                const track = currentStream.getVideoTracks()[0];
+                const z = Math.max(zoomCapabilities.min, Math.min(zoomCapabilities.max, zoom));
+                await track.applyConstraints({ advanced: [{ zoom: z }] });
+            } catch (e) {
+                console.warn('Hardware zoom failed:', e);
+                useHardwareZoom = false;
+            }
         }
 
         // ============================================================
@@ -835,7 +1076,7 @@
             burstBuffer = [];
             burstIndex = 0;
             frameCounter = 0;
-            resetZoomState(); // Сброс зума при старте
+            resetVirtualCamera();
 
             if (!window.isSecureContext) {
                 showScanError('Небезопасное соединение', 'Камера доступна только по HTTPS или на localhost.');
@@ -874,7 +1115,7 @@
 
                 console.log(`✓ Камера запущена (${videoEl.videoWidth}×${videoEl.videoHeight})`);
 
-                // === Инициализация возможностей зума ===
+                // Инициализация возможностей зума
                 const track = stream.getVideoTracks()[0];
                 if (track.getCapabilities) {
                     const caps = track.getCapabilities();
@@ -886,6 +1127,11 @@
                 } else {
                     useHardwareZoom = false;
                 }
+
+                // Показать статус поиска
+                const status = document.getElementById('detection-status');
+                status.textContent = detectorAvailable ? '🔍 Поиск QR-кода...' : '⚠ Автонаведение недоступно';
+                status.classList.add('visible', 'searching');
 
                 scanningActive = true;
                 btnStart.textContent = '⏹ Остановить';
@@ -930,47 +1176,114 @@
 
             if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
                 try {
-                    captureCtx.drawImage(videoEl, 0, 0, captureCanvas.width, captureCanvas.height);
-                    const fullFrame = captureCtx.getImageData(0, 0, captureCanvas.width, captureCanvas.height);
-
-                    // === 1. Raw текущего кадра ===
-                    let hit = await tryDecode(fullFrame);
+                    // === ШАГ 1: Рисуем виртуальный кадр (с учётом зума и панорамирования) ===
+                    // Это то, что "видит" наша виртуальная камера
+                    const vw = videoEl.videoWidth;
+                    const vh = videoEl.videoHeight;
                     
-                    // === ЛОГИКА АВТОЗОМА ===
-                    if (hit && hit.text) {
-                        // Успешное считывание: сбрасываем зум и обрабатываем результат
-                        resetZoomState();
-                        onScanSuccess(hit.text, hit);
-                        return; // Выходим из цикла, сканирование остановлено в onScanSuccess
-                    } else if (hit && hit.points) {
-                        // Код обнаружен, но не расшифрован (слишком мелко/поврежден)
-                        lastDetectedPoints = hit.points;
-                        noResultCount = 0; // Сбрасываем счетчик полной неудачи
+                    // Размер виртуального кадра (обратно пропорционален зуму)
+                    const virtW = vw / virtualZoom;
+                    const virtH = vh / virtualZoom;
+                    
+                    // Координаты левого верхнего угла виртуального кадра в видео
+                    const virtX = virtualCenterX * vw - virtW / 2;
+                    const virtY = virtualCenterY * vh - virtH / 2;
+                    
+                    // Ограничиваем рамками видео
+                    const clampedX = Math.max(0, Math.min(vw - virtW, virtX));
+                    const clampedY = Math.max(0, Math.min(vh - virtH, virtY));
+                    
+                    // Рисуем виртуальный кадр на captureCanvas
+                    captureCanvas.width = Math.round(virtW);
+                    captureCanvas.height = Math.round(virtH);
+                    captureCtx.drawImage(
+                        videoEl,
+                        clampedX, clampedY, virtW, virtH,
+                        0, 0, captureCanvas.width, captureCanvas.height
+                    );
+                    
+                    const virtualFrame = captureCtx.getImageData(0, 0, captureCanvas.width, captureCanvas.height);
+
+                    // === ШАГ 2: Обнаружение QR-кода через BarcodeDetector (быстро) ===
+                    let detected = null;
+                    if (detectorAvailable) {
+                        detected = await detectBarcode(captureCanvas);
+                    }
+                    
+                    // === ШАГ 3: Обновление рамки и автонаведение ===
+                    const status = document.getElementById('detection-status');
+                    
+                    if (detected) {
+                        lastDetectedBarcode = detected;
+                        lastDetectionTime = Date.now();
                         
-                        // Плавно приближаемся к коду
-                        if (targetZoom < 2.5 && frameCounter - lastZoomChangeFrame > 30) {
-                            targetZoom = Math.min(2.5, targetZoom + 0.3);
-                            lastZoomChangeFrame = frameCounter;
-                            triggerZoomUpdate();
+                        // Рисуем рамку вокруг кода
+                        drawDetectionFrame(detected, vw, vh);
+                        
+                        // Рассчитываем целевой зум и центр
+                        const target = calculateTargetZoomAndCenter(detected, vw, vh);
+                        
+                        // Обновляем цели (с учётом текущего зума - координаты в виртуальном кадре)
+                        // Переводим координаты из виртуального кадра в координаты видео
+                        const codeCenterXVirtual = (detected.boundingBox.x + detected.boundingBox.width / 2) / captureCanvas.width;
+                        const codeCenterYVirtual = (detected.boundingBox.y + detected.boundingBox.height / 2) / captureCanvas.height;
+                        
+                        // В координатах видео
+                        const codeCenterXVideo = (clampedX + codeCenterXVirtual * virtW) / vw;
+                        const codeCenterYVideo = (clampedY + codeCenterYVirtual * virtH) / vh;
+                        
+                        targetCenterX = codeCenterXVideo;
+                        targetCenterY = codeCenterYVideo;
+                        targetVirtualZoom = target.zoom;
+                        
+                        startAnimation();
+                        
+                        // Обновляем статус
+                        status.textContent = '🎯 QR обнаружен, наведение...';
+                        status.classList.add('visible', 'found');
+                        status.classList.remove('searching');
+                        
+                        // Применяем аппаратный зум, если доступен
+                        if (useHardwareZoom && zoomCapabilities) {
+                            applyHardwareZoom(targetVirtualZoom);
                         }
                     } else {
-                        // Код не обнаружен вообще
-                        lastDetectedPoints = null;
-                        noResultCount++;
+                        // Код не обнаружен
+                        const timeSinceLastDetection = Date.now() - lastDetectionTime;
                         
-                        // Если долго ничего не видим, медленно приближаемся к центру, чтобы помочь пользователю
-                        if (noResultCount > 60 && frameCounter - lastZoomChangeFrame > 60) {
-                            if (targetZoom < 2.0) {
-                                targetZoom = Math.min(2.0, targetZoom + 0.2);
-                                lastZoomChangeFrame = frameCounter;
-                                triggerZoomUpdate();
-                            }
+                        // Если код был, но пропал - постепенно убираем рамку
+                        if (timeSinceLastDetection > 500) {
+                            lastDetectedBarcode = null;
+                            const overlay = document.getElementById('reader-overlay');
+                            const ctx = overlay.getContext('2d');
+                            ctx.clearRect(0, 0, overlay.width, overlay.height);
                         }
+                        
+                        // Если долго нет кода - возвращаемся в центр с зумом 1x
+                        if (timeSinceLastDetection > 2000) {
+                            targetCenterX = 0.5;
+                            targetCenterY = 0.5;
+                            targetVirtualZoom = 1.0;
+                            startAnimation();
+                            
+                            status.textContent = '🔍 Поиск QR-кода...';
+                            status.classList.add('visible', 'searching');
+                            status.classList.remove('found');
+                        }
+                    }
+
+                    // === ШАГ 4: Декодирование через zxing-wasm (медленно, но точно) ===
+                    let hit = await tryDecode(virtualFrame);
+                    
+                    if (hit && hit.text) {
+                        resetVirtualCamera();
+                        onScanSuccess(hit.text, hit);
+                        return;
                     }
 
                     frameCounter++;
 
-                    // === 2. Burst + round-robin preprocessing ===
+                    // === ШАГ 5: Burst + preprocessing (если код не декодировался) ===
                     if (burstBuffer.length > 0) {
                         const idx = burstIndex % burstBuffer.length;
                         const prepType = Math.floor(burstIndex / burstBuffer.length) % 3;
@@ -989,21 +1302,21 @@
 
                             hit = await tryDecode(processed);
                             if (hit && hit.text) {
-                                resetZoomState();
+                                resetVirtualCamera();
                                 onScanSuccess(hit.text, hit);
                                 return;
                             }
                         } catch (e) {}
                     }
 
-                    // === 3. Тайлы (каждый 5-й кадр) ===
+                    // === ШАГ 6: Тайлы (каждый 5-й кадр) ===
                     if (frameCounter % 5 === 0) {
                         try {
-                            const tiles = extractOverlappingTiles(fullFrame, 3, 0.55, 1.3);
+                            const tiles = extractOverlappingTiles(virtualFrame, 3, 0.55, 1.3);
                             for (const tile of tiles) {
                                 hit = await tryDecode(tile);
                                 if (hit && hit.text) {
-                                    resetZoomState();
+                                    resetVirtualCamera();
                                     onScanSuccess(hit.text, hit);
                                     return;
                                 }
@@ -1012,11 +1325,11 @@
                     }
 
                     // === Обновление burst-буфера ===
-                    burstBuffer.push(fullFrame);
+                    burstBuffer.push(virtualFrame);
                     if (burstBuffer.length > BURST_SIZE) burstBuffer.shift();
 
                 } catch (e) {
-                    // кадр без кода — норма
+                    console.warn('Scan loop error:', e);
                 }
             }
 
@@ -1086,9 +1399,9 @@
                 cancelAnimationFrame(scanningFrameId);
                 scanningFrameId = null;
             }
-            if (zoomAnimationId !== null) {
-                cancelAnimationFrame(zoomAnimationId);
-                zoomAnimationId = null;
+            if (animationFrameId !== null) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
             }
 
             if (torchOn) {
@@ -1103,7 +1416,13 @@
                 const videoEl = document.getElementById('reader-video');
                 if (videoEl) {
                     videoEl.srcObject = null;
-                    videoEl.style.transform = 'scale(1)'; // Сброс CSS зума
+                    videoEl.style.transform = 'scale(1)';
+                }
+                // Очистить overlay
+                const overlay = document.getElementById('reader-overlay');
+                if (overlay) {
+                    const ctx = overlay.getContext('2d');
+                    ctx.clearRect(0, 0, overlay.width, overlay.height);
                 }
             } catch (e) {
                 console.warn('Ошибка остановки камеры:', e);
@@ -1115,7 +1434,7 @@
             burstIndex = 0;
             frameCounter = 0;
             
-            resetZoomState();
+            resetVirtualCamera();
             lastScanText = '';
             lastScanTime = 0;
             torchSupported = false;
@@ -1132,7 +1451,7 @@
         }
 
         // ============================================================
-        //  ПРЕДОБРАБОТКА (Осталась без изменений для сохранения производительности)
+        //  ПРЕДОБРАБОТКА (без изменений)
         // ============================================================
         function applyCLAHE(imageData, tiles = 8, clipLimit = 2.0) {
             const { width, height, data } = imageData;
@@ -1358,7 +1677,6 @@
             const rawText = String(decodedText);
             const now = Date.now();
             if (rawText === lastScanText && now - lastScanTime < SCAN_DEBOUNCE_MS) {
-                // Если это дубликат, просто возобновляем сканирование без показа модалки
                 scanningActive = true;
                 scanningFrameId = requestAnimationFrame(scanLoop);
                 return;
