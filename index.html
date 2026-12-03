@@ -148,7 +148,6 @@ body {
 .scan-modal-actions button { flex: 1; min-width: 100px; padding: 11px 14px; border: none; border-radius: 12px; font-size: .84rem; font-weight: 600; cursor: pointer; transition: .2s; }
 .btn-regen { background: #6c63ff; color: #fff; }
 .btn-copy { background: #17a2b8; color: #fff; }
-.btn-again { background: #28a745; color: #fff; }
 
 .gs1-badge { display: inline-block; background: linear-gradient(135deg,#8b5cf6,#a78bfa); color: #fff; font-size: .65rem; padding: 2px 8px; border-radius: 6px; font-weight: 700; letter-spacing: .5px; margin-right: 6px; vertical-align: middle; }
 .meta-line { margin-top: 10px; font-size: .72rem; color: #6c6c8a; }
@@ -206,7 +205,7 @@ body {
 <div class="app">
     <header class="app-header">
         <h1>📷 QR-Инструменты</h1>
-        <p>DataMatrix Pro · uszkodzone kody · Сканер · Генератор</p>
+        <p>DataMatrix Pro · повреждённые коды · Сканер · Генератор</p>
     </header>
 
     <div class="tabs">
@@ -293,24 +292,24 @@ body {
    КОНФИГУРАЦИЯ ДВИЖКА
    ============================================================ */
 const CFG = {
-    SCAN_MIN_INTERVAL_MS: 30,     // не чаще ~33 fps (реально меньше из-за decode)
-    FRAME_BUDGET_MS: 70,          // бюджет на дополнительные стадии после raw-декода
-    BURST_SIZE: 5,                // кадров в буфере (grayscale, уменьшенные)
-    BURST_MAX_SIDE: 1024,         // макс. сторона кадра в burst (память!)
-    ROI_TARGET_SIDE: 640,         // целевой размер ROI для тяжёлой обработки
-    ROI_TTL_MS: 2600,             // сколько держим кэш позиции кода
-    ROI_MAX_TRIES: 14,            // после стольки неудач ищем новый регион
-    ROI_DETECT_EVERY: 6,          // раз в N кадров ищем регион
-    TILES_EVERY: 4,               // раз в N кадров тайлы (обычный режим)
-    TILES_EVERY_AGG: 2,           // в усиленном режиме
-    TILES_PER_FRAME: 3,           // тайлов за кадр (обычный)
-    TILES_PER_FRAME_AGG: 4,       // в усиленном
-    MULTISCALE_EVERY: 3,          // multi-scale попытки
-    AGG_AFTER_FRAMES: 45,         // авто-усиление после N кадров без результата
-    DARK_THRESHOLD: 58,           // средняя яркость для включения фонаря
-    BRIGHT_THRESHOLD: 112,        // яркость для выключения авто-фонаря
+    SCAN_MIN_INTERVAL_MS: 30,
+    FRAME_BUDGET_MS: 70,
+    BURST_SIZE: 5,
+    BURST_MAX_SIDE: 1024,
+    ROI_TARGET_SIDE: 640,
+    ROI_TTL_MS: 2600,
+    ROI_MAX_TRIES: 14,
+    ROI_DETECT_EVERY: 6,
+    TILES_EVERY: 4,
+    TILES_EVERY_AGG: 2,
+    TILES_PER_FRAME: 3,
+    TILES_PER_FRAME_AGG: 4,
+    MULTISCALE_EVERY: 3,
+    AGG_AFTER_FRAMES: 45,
+    DARK_THRESHOLD: 58,
+    BRIGHT_THRESHOLD: 112,
     TORCH_COOLDOWN_MS: 2200,
-    SUCCESS_FRAME_MS: 900,        // сколько показываем зелёную рамку
+    SUCCESS_FRAME_MS: 900,
     SCAN_DEBOUNCE_MS: 2500
 };
 
@@ -348,6 +347,7 @@ let frameCounter = 0;
 let noResultFrames = 0;
 let methodCursor = 0;
 let heavyCursor = 0;
+let tileCursor = 0;  // ← ИСПРАВЛЕНО: перенесено сюда
 let lastAvgLight = -1;
 
 let lastScanText = '';
@@ -355,27 +355,21 @@ let lastScanTime = 0;
 
 let videoW = 0, videoH = 0;
 
-// canvas'ы
-let captureCanvas = null, captureCtx = null;   // полный RGBA кадр
-let tinyCanvas = null, tinyCtx = null;         // уменьшенный для анализа/детекции
-let regionCanvas = null, regionCtx = null;     // вырезание ROI/тайлов
-let scaleSrcCanvas = null, scaleSrcCtx = null; // масштабирование gray
+let captureCanvas = null, captureCtx = null;
+let tinyCanvas = null, tinyCtx = null;
+let regionCanvas = null, regionCtx = null;
+let scaleSrcCanvas = null, scaleSrcCtx = null;
 let scaleDstCanvas = null, scaleDstCtx = null;
 
-// burst: grayscale уменьшенные кадры
 let burst = [];
 let burstScale = 1;
 
-// кэш региона кода
-let roiCache = null; // {sx,sy,sw,sh,score,ts,tries}
-
-// успешный результат для рамки
-let successShape = null; // {points:[{x,y}..], ts}
+let roiCache = null;
+let successShape = null;
 
 let lastGeneratedCanvas = null;
 let lastGeneratedText = '';
 
-/* пулы буферов */
 let integralA = null, integralB = null, integralDim = 0;
 let morphTmp = null, morphDim = 0;
 let claheCdfs = null;
@@ -483,7 +477,6 @@ function scaleGrayObj(g, w, h, factor) {
     const id = scaleDstCtx.getImageData(0, 0, dw, dh);
     return { gray: toGray(id), width: dw, height: dh, scale: factor };
 }
-/** Вырезает регион из полного RGBA кадра и масштабирует под targetSide */
 function grabRegion(sx, sy, sw, sh, targetSide) {
     sx = Math.max(0, Math.min(videoW - 8, Math.round(sx)));
     sy = Math.max(0, Math.min(videoH - 8, Math.round(sy)));
@@ -515,13 +508,11 @@ function ensureIntegral(w, h) {
         integralB = new Float64Array(need);
         integralDim = need;
     }
-    // первые строка/столбец должны быть нулями (пишем только с (1,1))
     const W = w + 1;
     for (let x = 0; x < W; x++) { integralA[x] = 0; integralB[x] = 0; }
     for (let y = 0; y <= h; y++) { integralA[y * W] = 0; integralB[y * W] = 0; }
 }
 
-/** Sauvola — локальный адаптивный порог. Лучшее для выцветших/неравномерно освещённых кодов */
 function sauvolaBin(g, w, h, win, k) {
     ensureIntegral(w, h);
     const W = w + 1;
@@ -555,7 +546,6 @@ function sauvolaBin(g, w, h, win, k) {
     return out;
 }
 
-/** Быстрый адаптивный порог по среднему (mean - C) */
 function adaptiveMeanBin(g, w, h, win, C) {
     ensureIntegral(w, h);
     const W = w + 1;
@@ -582,7 +572,6 @@ function adaptiveMeanBin(g, w, h, win, C) {
     return out;
 }
 
-/** Otsu — глобальный оптимальный порог */
 function otsuBin(g) {
     const hist = new Uint32Array(256);
     for (let i = 0; i < g.length; i++) hist[g[i]]++;
@@ -606,10 +595,7 @@ function otsuBin(g) {
 }
 
 /* ============================================================
-   МОРФОЛОГИЯ (separable min/max — O(n·k))
-   ВАЖНО: светлая царапина внутри чёрного модуля лечится OPEN
-   (erode→dilate по белому = закрытие по чёрному).
-   Тёмный шум в белой зоне лечится CLOSE (dilate→erode).
+   МОРФОЛОГИЯ
    ============================================================ */
 function ensureMorph(n) {
     if (morphDim !== n || !morphTmp) { morphTmp = new Uint8Array(n); morphDim = n; }
@@ -678,7 +664,6 @@ function invertGray(g) {
     for (let i = 0; i < g.length; i++) out[i] = 255 - g[i];
     return out;
 }
-/** Резкость (unsharp 3x3) — помогает при размытии движения */
 function sharpenGray(g, w, h) {
     const out = new Uint8Array(g);
     for (let y = 1; y < h - 1; y++) {
@@ -690,7 +675,6 @@ function sharpenGray(g, w, h) {
     }
     return out;
 }
-/** CLAHE на grayscale (адаптивное выравнивание гистограммы) */
 function claheGray(g, w, h, tiles, clipLimit) {
     tiles = tiles || 6; clipLimit = clipLimit || 2.0;
     const tw = Math.ceil(w / tiles), th = Math.ceil(h / tiles);
@@ -746,8 +730,6 @@ function claheGray(g, w, h, tiles, clipLimit) {
 
 /* ============================================================
    НАБОРЫ МЕТОДОВ
-   Лёгкие — можно на весь (уменьшенный) кадр.
-   Тяжёлые — только ROI/тайл (≤640px).
    ============================================================ */
 const LIGHT_METHODS = [
     { n: 'CLAHE',            f: (g, w, h) => claheGray(g, w, h, 6, 2.0) },
@@ -776,7 +758,7 @@ const HEAVY_METHODS = [
 ];
 
 /* ============================================================
-   ДЕКОДЕР (возвращает результат + mapper координат)
+   ДЕКОДЕР
    ============================================================ */
 async function decodeGray(g, w, h, mapper, label) {
     try {
@@ -785,7 +767,7 @@ async function decodeGray(g, w, h, mapper, label) {
         if (res && res.length && res[0].text) {
             return { result: res[0], mapper: mapper || (p => p), label: label || '' };
         }
-    } catch (e) { /* нет кода — норма */ }
+    } catch (e) { }
     return null;
 }
 async function decodeImageData(id, mapper, label) {
@@ -794,14 +776,12 @@ async function decodeImageData(id, mapper, label) {
         if (res && res.length && res[0].text) {
             return { result: res[0], mapper: mapper || (p => p), label: label || '' };
         }
-    } catch (e) {}
+    } catch (e) { }
     return null;
 }
 
 /* ============================================================
-   ДЕТЕКТОР ОБЛАСТИ КОДА (замена L-паттерна)
-   Ищем блоки с высокой плотностью переходов + долей тёмного ~45%.
-   Работает на уменьшенном кадре — дёшево.
+   ДЕТЕКТОР ОБЛАСТИ КОДА
    ============================================================ */
 function detectROI() {
     if (!tinyCtx || !videoW) return null;
@@ -837,7 +817,6 @@ function detectROI() {
     }
     if (!best || best.score < 0.085) return null;
 
-    // окно 5x5 блоков вокруг лучшего
     const half = 2;
     const sxT = Math.max(0, (best.gx - half) * B);
     const syT = Math.max(0, (best.gy - half) * B);
@@ -848,11 +827,9 @@ function detectROI() {
     let sx = sxT * kx, sy = syT * ky;
     let sw = (exT - sxT) * kx, sh = (eyT - syT) * ky;
 
-    // паддинг 12% (quiet zone важна для DataMatrix)
     const padX = sw * 0.12, padY = sh * 0.12;
     sx -= padX; sy -= padY; sw += padX * 2; sh += padY * 2;
 
-    // квадрат + клампы
     const side = Math.max(180, Math.min(760, Math.max(sw, sh)));
     const cx = sx + sw / 2, cy = sy + sh / 2;
     sx = Math.max(0, Math.min(videoW - side, cx - side / 2));
@@ -865,7 +842,7 @@ function detectROI() {
 }
 
 /* ============================================================
-   ОВЕРЛЕЙ (жёлтый ROI + зелёная рамка успеха)
+   ОВЕРЛЕЙ
    ============================================================ */
 function coverTransform() {
     const reader = document.getElementById('reader');
@@ -885,7 +862,6 @@ function drawOverlay() {
     ctx.clearRect(0, 0, t.dw, t.dh);
     if (!videoW) return;
 
-    // жёлтая область-кандидат
     if (roiCache && !successShape) {
         const x = roiCache.sx * t.s + t.ox, y = roiCache.sy * t.s + t.oy;
         const w = roiCache.sw * t.s, h = roiCache.sh * t.s;
@@ -899,7 +875,6 @@ function drawOverlay() {
         ctx.restore();
     }
 
-    // зелёная рамка успеха
     if (successShape && successShape.points && successShape.points.length >= 3) {
         ctx.save();
         ctx.strokeStyle = '#00ff88';
@@ -947,7 +922,6 @@ function updateHud() {
    АНАЛИЗ ОСВЕЩЕНИЯ + АВТО-ФОНАРИК
    ============================================================ */
 function measureLight() {
-    // выборка из уже нарисованного tiny canvas (дёшево)
     const tw = tinyCanvas.width, th = tinyCanvas.height;
     const id = tinyCtx.getImageData(0, 0, tw, th);
     const d = id.data;
@@ -1027,9 +1001,8 @@ async function startScanning() {
     btn.disabled = true; btn.textContent = '⏳ Запуск…';
     document.getElementById('scan-error').style.display = 'none';
 
-    // сброс состояния
     burst = []; frameCounter = 0; noResultFrames = 0;
-    methodCursor = 0; heavyCursor = 0; roiCache = null; successShape = null;
+    methodCursor = 0; heavyCursor = 0; tileCursor = 0; roiCache = null; successShape = null;
     scanPaused = false; lastFrameTs = 0; lastAvgLight = -1;
     aggressive = forceAggressive;
     torchManual = false; autoTorchActive = false;
@@ -1078,7 +1051,7 @@ async function startScanning() {
             const list = await navigator.mediaDevices.enumerateDevices();
             devices = list.filter(d => d.kind === 'videoinput')
                 .map(d => ({ label: d.label || '(без имени)', id: d.deviceId ? d.deviceId.slice(0, 8) + '…' : '—' }));
-        } catch (e) {}
+        } catch (e) { }
         showScanError('Не удалось запустить камеру', 'Проверьте разрешения и что страница открыта по HTTPS.', {
             error: `${err && err.name ? err.name : 'Error'}: ${err && err.message ? err.message : String(err)}`,
             devices,
@@ -1106,14 +1079,14 @@ async function stopScanning() {
 
     if (scanningFrameId !== null) { cancelAnimationFrame(scanningFrameId); scanningFrameId = null; }
 
-    if (torchOn) { try { await setTorch(false, true); } catch (e) {} }
+    if (torchOn) { try { await setTorch(false, true); } catch (e) { } }
     autoTorchActive = false;
 
     try {
         if (currentStream) { currentStream.getTracks().forEach(t => t.stop()); currentStream = null; }
         const v = document.getElementById('reader-video');
         if (v) v.srcObject = null;
-    } catch (e) {}
+    } catch (e) { }
 
     captureCanvas = captureCtx = null;
     tinyCanvas = tinyCtx = null;
@@ -1157,30 +1130,25 @@ async function scanLoop() {
     const budgetLeft = () => performance.now() - frameStart < CFG.FRAME_BUDGET_MS;
 
     try {
-        // захват полного кадра + уменьшенного
         captureCtx.drawImage(v, 0, 0, videoW, videoH);
         tinyCtx.drawImage(captureCanvas, 0, 0, tinyCanvas.width, tinyCanvas.height);
 
         frameCounter++;
 
-        // --- освещение / фонарик (раз в 10 кадров) ---
         if (frameCounter % 10 === 0) {
             lastAvgLight = measureLight();
             await maybeAutoTorch(lastAvgLight);
         }
 
-        // --- 1. RAW полный кадр (базовый, как в оригинале) ---
         const fullId = captureCtx.getImageData(0, 0, videoW, videoH);
         let hit = await decodeImageData(fullId, p => p, 'исходный кадр');
         if (hit) { await onSuccess(hit); return; }
 
-        // --- 2. Детектор области кода (даёт жёлтую рамку ДО декодирования) ---
         if (frameCounter % CFG.ROI_DETECT_EVERY === 0 && budgetLeft()) {
             const fresh = detectROI();
             if (fresh) {
                 if (!roiCache) roiCache = fresh;
                 else {
-                    // обновляем позицию, если новый регион увереннее или старый истёк
                     const expired = Date.now() - roiCache.ts > CFG.ROI_TTL_MS;
                     if (expired || roiCache.tries > CFG.ROI_MAX_TRIES || fresh.score > roiCache.score * 1.25) {
                         roiCache = fresh;
@@ -1194,12 +1162,10 @@ async function scanLoop() {
             roiCache = null;
         }
 
-        // --- 3. Тяжёлая обработка ROI (Sauvola / морфология) — 1 метод за кадр ---
         if (roiCache && budgetLeft()) {
             const reg = grabRegion(roiCache.sx, roiCache.sy, roiCache.sw, roiCache.sh, CFG.ROI_TARGET_SIDE);
             roiCache.tries++;
 
-            // сначала «как есть» с увеличением — часто хватает
             hit = await decodeGray(reg.gray, reg.width, reg.height, reg.mapper, 'область кода');
             if (hit) { await onSuccess(hit); return; }
 
@@ -1213,7 +1179,6 @@ async function scanLoop() {
             }
         }
 
-        // --- 4. BURST: лёгкий метод на один кадр из буфера (round-robin) ---
         if (burst.length && budgetLeft()) {
             const b = burst[frameCounter % burst.length];
             const m = LIGHT_METHODS[methodCursor % LIGHT_METHODS.length];
@@ -1224,7 +1189,6 @@ async function scanLoop() {
             if (hit) { await onSuccess(hit); return; }
         }
 
-        // добавляем текущий кадр в burst (уменьшенный gray)
         if (budgetLeft()) {
             const small = burstScale < 1
                 ? scaleGrayObj(toGray(fullId), videoW, videoH, burstScale)
@@ -1234,7 +1198,6 @@ async function scanLoop() {
             if (burst.length > CFG.BURST_SIZE) burst.shift();
         }
 
-        // --- 5. MULTI-SCALE: увеличение центра / ROI (мелкие DataMatrix) ---
         const msEvery = aggressive ? 2 : CFG.MULTISCALE_EVERY;
         if (frameCounter % msEvery === 0 && budgetLeft()) {
             const base = roiCache
@@ -1250,7 +1213,6 @@ async function scanLoop() {
             }
         }
 
-        // --- 6. ТАЙЛЫ: покрытие кадра, курсор чтобы не грузить ---
         const tilesEvery = aggressive ? CFG.TILES_EVERY_AGG : CFG.TILES_EVERY;
         if (frameCounter % tilesEvery === 0 && budgetLeft()) {
             const grid = aggressive ? 4 : 3;
@@ -1277,7 +1239,6 @@ async function scanLoop() {
             tileCursor = (tileCursor + perFrame) % total;
         }
 
-        // --- 7. Режим / HUD ---
         noResultFrames++;
         if (autoAggressive && noResultFrames > CFG.AGG_AFTER_FRAMES) aggressive = true;
         if (forceAggressive) aggressive = true;
@@ -1292,23 +1253,18 @@ async function scanLoop() {
         updateHud();
         drawOverlay();
 
-    } catch (e) {
-        // кадр без кода / временная ошибка — продолжаем
-    }
+    } catch (e) { }
 
     if (scanningActive) scanningFrameId = requestAnimationFrame(scanLoop);
 }
-let tileCursor = 0;
 
 /* ============================================================
    УСПЕХ: рамка → пауза → модалка
    ============================================================ */
 async function onSuccess(hit) {
-    if (scanPaused) return;
     const raw = String(hit.result.text);
     const now = Date.now();
 
-    // анти-дубликат: продолжаем сканировать без модалки
     if (raw === lastScanText && now - lastScanTime < CFG.SCAN_DEBOUNCE_MS) {
         noResultFrames = 0;
         return;
@@ -1318,11 +1274,9 @@ async function onSuccess(hit) {
     scanPaused = true;
     if (scanningFrameId !== null) { cancelAnimationFrame(scanningFrameId); scanningFrameId = null; }
 
-    // координаты → система видео через mapper (исправление старого бага)
     let pts = [];
     const rp = hit.result.position || hit.result.points || null;
     if (rp && rp.topLeft && rp.bottomRight) {
-        // zxing-wasm position object
         pts = [rp.topLeft, rp.topRight, rp.bottomRight, rp.bottomLeft].filter(Boolean).map(hit.mapper);
     } else if (Array.isArray(hit.result.points) && hit.result.points.length >= 3) {
         pts = hit.result.points.filter(p => p && typeof p.x === 'number').map(hit.mapper);
@@ -1330,7 +1284,6 @@ async function onSuccess(hit) {
     if (pts.length >= 3) {
         successShape = { points: pts, ts: now };
     } else if (roiCache) {
-        // нет точных точек — показываем регион как рамку
         const r = roiCache;
         successShape = {
             points: [{ x: r.sx, y: r.sy }, { x: r.sx + r.sw, y: r.sy },
@@ -1342,9 +1295,8 @@ async function onSuccess(hit) {
     drawOverlay();
     setStatus('✅ Код распознан · ' + (hit.label || 'декодер'), 'ok');
     updateHud();
-    if (navigator.vibrate) { try { navigator.vibrate(90); } catch (e) {} }
+    if (navigator.vibrate) { try { navigator.vibrate(90); } catch (e) { } }
 
-    // камера ещё работает — рамка видна на живом видео
     await new Promise(r => setTimeout(r, CFG.SUCCESS_FRAME_MS));
 
     await stopScanning();
@@ -1363,7 +1315,7 @@ async function checkTorchSupport() {
             const c = tr.getCapabilities();
             torchSupported = !!(c && c.torch);
         }
-    } catch (e) {}
+    } catch (e) { }
     b.disabled = !torchSupported;
     b.title = torchSupported ? 'Фонарик' : 'Фонарик не поддерживается';
 }
@@ -1399,13 +1351,12 @@ async function onFileSelected(ev) {
         if (res && res.length && res[0].text) {
             handleScanResult(res[0].text, res[0], 'файл');
         } else {
-            // вторая попытка: тяжёлый preprocessing картинки
             const ok = await decodeFileAggressive(file);
             if (!ok) throw new Error('Код не найден');
         }
     } catch (err) {
         showScanError('Не удалось распознать файл',
-            'Попробуйте другое фото: ближе, резче, без бликов. Для повреждённых DataMatrix helps хорошее освещение.');
+            'Попробуйте другое фото: ближе, резче, без бликов. Для повреждённых DataMatrix помогает хорошее освещение.');
     }
     ev.target.value = '';
 }
@@ -1426,7 +1377,7 @@ async function decodeFileAggressive(file) {
             const hit = await decodeGray(pg, w, h, p => p, m.n);
             if (hit) { handleScanResult(hit.result.text, hit.result, 'файл: ' + m.n); return true; }
         }
-    } catch (e) {}
+    } catch (e) { }
     return false;
 }
 
@@ -1480,11 +1431,6 @@ function handleScanResult(rawText, decodedResult, label) {
     bGen.className = 'btn-regen'; bGen.textContent = '↻ QR';
     bGen.onclick = () => { closeScanModal(); useScannedText(displayText, gs1Raw); };
     acts.appendChild(bGen);
-
-    const bAgain = document.createElement('button');
-    bAgain.className = 'btn-again'; bAgain.textContent = '▶ Скан ещё';
-    bAgain.onclick = () => { closeScanModal(); switchTab('scanner'); startScanning(); };
-    acts.appendChild(bAgain);
 
     openScanModal();
     addToHistory({ text: displayText, rawText: gs1Raw, type: 'scan' });
@@ -1643,7 +1589,7 @@ function getHistory() {
         return p.filter(i => i && typeof i.text === 'string' && typeof i.type === 'string');
     } catch (e) { return []; }
 }
-function saveHistory(h) { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(h)); } catch (e) {} }
+function saveHistory(h) { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(h)); } catch (e) { } }
 function addToHistory(item) {
     const h = getHistory();
     h.unshift({ text: item.text, rawText: item.rawText || null, type: item.type, timestamp: new Date().toISOString() });
